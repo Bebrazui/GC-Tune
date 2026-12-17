@@ -12,9 +12,14 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -35,6 +40,7 @@ import android.text.style.AbsoluteSizeSpan;
 import android.text.style.ForegroundColorSpan;
 import android.util.Base64;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -51,8 +57,10 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -63,6 +71,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * GC Tune - minimal terminal on top of the Game Cube uid1000 command channel.
@@ -125,24 +135,32 @@ public class Main extends Activity {
             // self-PID trickery fails. Lock file is the only reliable way:
             // if the recorded PID is still alive, the daemon exists.
             + "[ -f $P ]&&{ o=$(cat $P 2>/dev/null);"
-            + "[ -n \"$o\" ]&&[ -d /proc/$o ]&&ex=1; };"
-            + "if [ $ex = 1 ];then :;else setsid sh -c 'W=gctw;P=/data/bbkcore/theme/.gctw.pid;"
-            // Daemon owns the lock: write our own real PID ($$ is correct here -
-            // this shell IS the daemon main loop) before entering the loop.
+            + "[ -n \"$o\" ]&&grep -q gctw /proc/$o/cmdline 2>/dev/null&&ex=1; };"
+            + "if [ $ex = 1 ];then :;else setsid sh -c 'W=gctw;P=/data/bbkcore/theme/.gctw.pid;H=/data/bbkcore/theme/.gctw.sh;"
+            + "trap : HUP PIPE;"
+            // Escape GameCube's per-process cgroup so killProcessGroup/freezer won't kill us.
+            + "echo $$ >/sys/fs/cgroup/system/uid_1000/cgroup.procs 2>/dev/null;"
+            // Daemon owns the lock: write our own real PID before entering the loop.
             + "echo $$ >$P 2>/dev/null;"
+            // Write deduplicating wake handler (reads gc_tune_cmd only; ignores socket input).
+            + "echo bj0kKHNldHRpbmdzIGdldCBzZWN1cmUgZ2NfdHVuZV9jbWQgMj4vZGV2L251bGwpO1sgLW4gIiRuIiBdJiZbICIkbiIgIT0gbnVsbCBdJiZ7IGw9JChjYXQgL2RhdGEvYmJrY29yZS90aGVtZS8uZ2N0dy5sYXN0IDI+L2Rldi9udWxsKTtbICIkbiIgIT0gIiRsIiBdJiZ7IHByaW50ZiAlcyAiJG4iID4vZGF0YS9iYmtjb3JlL3RoZW1lLy5nY3R3Lmxhc3QgMj4vZGV2L251bGw7c2ggLWMgIiRuIiA8L2Rldi9udWxsID4vZGV2L251bGwgMj4mMSAmIH07IH0K|base64 -d >$H 2>/dev/null;"
             // Whitelist GC Tune in Doze battery whitelist on daemon startup
             + "cmd deviceidle whitelist +com.poc.gctune >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
-            + "while :;do logcat -T 1 -s GCTune:I 2>/dev/null"
-            + "|while IFS= read -r x;do case $x in *WAKE*)"
-            + "n=$(settings get secure gc_tune_cmd 2>/dev/null);"
-            + "[ -n \"$n\" ]&&[ \"$n\" != null ]&&sh -c \"$n\" </dev/null &;;"
-            + "esac;done;sleep 5;done' >/dev/null 2>&1 </dev/null & fi;";
+            // Auto-start native nav-bar assistant monitor if enabled by user
+            + "[ -f /data/bbkcore/theme/.gct_nav.on ]&&[ -f /data/bbkcore/theme/nav_assist.dex ]&&{"
+            + "np=$(cat /data/bbkcore/theme/.gct_nav.pid 2>/dev/null);"
+            + "[ -n \"$np\" ]&&grep -q NavAssist /proc/$np/cmdline 2>/dev/null||"
+            + "setsid app_process -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon </dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & };"
+            + "while :;do toybox netcat -s 127.0.0.1 -p 19998 -L sh $H </dev/null >/dev/null 2>&1;sleep 2;done' >/dev/null 2>&1 </dev/null & fi;";
     private static final String BENIGN_TITLE = "GC Tune";
     private static final int REQ_IMPORT_FILE = 2001;
     private static final int REQ_PICK_ITZ = 2002;
     private static final int REQ_PICK_FONT = 2003;
+    private static final int REQ_PICK_ABOUT_IMG = 2004;
+    private static final int REQ_EXPORT_SETTINGS_PRESET = 2005;
+    private static final int REQ_IMPORT_SETTINGS_PRESET = 2006;
     private static final int RC_UNKNOWN = -999;
 
     /** Staging location of the picked .itz (public Download/gctune/theme.itz first). */
@@ -213,10 +231,21 @@ public class Main extends Activity {
 
     // ----------------------------------------------------------- misc page
     private TextView miscKeepStatus, miscBridgeStatus, miscHardenStatus, miscHardenTarget;
+    private TextView miscAssistTarget, miscAssistStatus;
     private MaterialSwitch keepSwitch, bridgeSwitch, targetSw;
     private boolean miscRun = false;
     /** What the pending misc command does: harden | unharden | freeze | unfreeze. */
     private String miscAction = "harden";
+
+    // --------------------------------------------------------- system tweaks
+    private boolean twLauncherRotate = false;
+    private boolean twSbNotifUnlim = false;
+    private boolean twNoUnplugWake = false;
+    private boolean twNoSafeVol = false;
+    private int twHeadsUpSec = 5;
+    private TextView twHeadsUpLabel;
+    private TextView sysTweaksStatus;
+    private boolean sysTweaksRun = false;
 
     // ----------------------------------------------------------- adb bridge
     private volatile long bridgeAck = 0;
@@ -284,12 +313,58 @@ public class Main extends Activity {
     private ObjectAnimator stHintPulse;
     private int stColor = 0xFF3D7D56;
     private boolean stMonet = true;
+    private boolean stTintBg = true;
+    private boolean stTintText = true;
     private boolean stRun = false;
     private EditText stColorInput;
     private LinearLayout stManualBox;
     private ImageView stPreviewSwatch;
     private TextView stPreviewAccentText;
     private MaterialSwitch stPreviewSwitch;
+    private MaterialSwitch stMonetSwField;
+    private MaterialSwitch stTintBgSwField;
+    private MaterialSwitch stTintTextSwField;
+    private Slider stHueSlider;
+    private Slider stSatSlider;
+    private Slider stValSlider;
+    private boolean stSyncingColor = false;
+
+    // --------------------------------------------------- about phone banner
+    private ImageView aboutImgPreview;
+    private TextView aboutImgStatus;
+    private boolean aboutImgStagedReady = false;
+    private boolean aboutImgStaging = false;
+    private boolean aboutImgRun = false;
+    private EditText aboutStrDevInput;
+    private EditText aboutStrChipInput;
+    private EditText aboutStrDispInput;
+    private TextView aboutStrStatus;
+
+    // ------------------------------------------- settings string search/replace
+    private EditText customStrSearchInput;
+    private TextView customStrStatus;
+    private LinearLayout customStrListBox;
+    private View bulkReplaceBtn;
+    private List<SettingsStrEntry> lastStrMatches = new ArrayList<>();
+    private String lastStrQuery = "";
+    private TextView presetStatus;
+    private boolean customStrRun = false;
+    private Runnable customStrSearchTask;
+    private static volatile List<SettingsStrEntry> sSettingsStrCache;
+    private static volatile boolean sSettingsStrIndexing = false;
+
+    private static final class SettingsStrEntry {
+        final String name;
+        final String text;
+        final String nameLower;
+        final String textLower;
+        SettingsStrEntry(String name, String text) {
+            this.name = name;
+            this.text = text;
+            this.nameLower = name.toLowerCase(java.util.Locale.ROOT);
+            this.textLower = text.toLowerCase(java.util.Locale.ROOT);
+        }
+    }
 
     /**
      * Extracts dynamic Monet accent color from the wallpaper or system theme.
@@ -376,6 +451,10 @@ public class Main extends Activity {
 
         buildUi();
         BridgeProvider.bridgeImpl = bridgeImpl;
+        // Self-enable minimal AccessibilityService for reboot auto-start (no manual Settings needed)
+        if (prefs.getBoolean("a11y_autostart", true) && !AutoStartAccessibilityService.isEnabled(this)) {
+            AutoStartAccessibilityService.setEnabled(this, true);
+        }
         // resume the keep-alive chain after a relaunch
         if (prefs.getBoolean("keep_alive", false)) {
             KeepAliveReceiver.schedule(this,
@@ -2296,42 +2375,6 @@ public class Main extends Activity {
                         in.close();
                         os.close();
                     }
-                // Write matching launcher mask and border assets so OriginOS launcher
-                // renders the selected shape & size accurately without clipping into square
-                try {
-                    File launcherDir = new File(dir, "launcher");
-                    launcherDir.mkdirs();
-
-                    Bitmap mask320 = IconsTinter.generateMask(320, 320, iconsShape, iconsRadius, iconsScale);
-                    FileOutputStream m320os = new FileOutputStream(new File(launcherDir, "icon_mask.png"));
-                    mask320.compress(Bitmap.CompressFormat.PNG, 100, m320os);
-                    m320os.close();
-
-                    Bitmap mask192 = IconsTinter.generateMask(192, 192, iconsShape, iconsRadius, iconsScale);
-                    FileOutputStream m192os = new FileOutputStream(new File(launcherDir, "icon_mask_5x9.png"));
-                    mask192.compress(Bitmap.CompressFormat.PNG, 100, m192os);
-                    m192os.close();
-
-                    // Generate shape background with selected color (or tonal color from icon) so launcher's background tile matches shape
-                    Bitmap bg320 = IconsTinter.generateBg(320, 320, iconsShape, iconsRadius, iconsScale,
-                            iconsBgEnabled ? iconsBgColor : IconsTinter.getToneBgColor(iconsColor));
-                    FileOutputStream bgOs = new FileOutputStream(new File(launcherDir, "icon_bg_default.png"));
-                    bg320.compress(Bitmap.CompressFormat.PNG, 100, bgOs);
-                    bgOs.close();
-                    bg320.recycle();
-
-                    mask320.recycle();
-                    mask192.recycle();
-
-                    // Transparent 240x240 border so launcher's default square border doesn't clash with shape
-                    Bitmap emptyBorder = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888);
-                    FileOutputStream bOs = new FileOutputStream(new File(launcherDir, "icon_border.png"));
-                    emptyBorder.compress(Bitmap.CompressFormat.PNG, 100, bOs);
-                    bOs.close();
-                    emptyBorder.recycle();
-                } catch (Throwable t) {
-                    Log.e("GCTune", "Failed to generate launcher mask assets: " + t);
-                }
                 } catch (Throwable ignored) {
                 }
                 // force the launcher to re-read theme icons; done here, in the
@@ -2440,33 +2483,7 @@ public class Main extends Activity {
         sb.append("rm -rf $NEW 2>/dev/null; mkdir -p $NEW;");
         sb.append("for f in \"$SRC\"/*.png; do [ -f \"$f\" ] && cp \"$f\" $NEW/ 2>/dev/null; done;");
         sb.append("[ -n \"$(ls -A $NEW)\" ] || { echo NO_ICONS; rm -rf $NEW; exit 0; };");
-        // 2) ensure the launcher template exists (icon_bg / icon_mask / icon_border)
-        sb.append("if [ ! -d $TD/launcher ]; then ");
-        sb.append("mkdir -p $TD; ");
-        // NB: archive members are stored as "./launcher/..." — extracting the bare
-        // name "launcher" silently matches nothing (tar exits 0, extracts 0 files)
-        sb.append("tar -xzf /sdcard/Download/gctune/origin_theme_template.tgz -C $TD ./launcher 2>/dev/null; ");
-        sb.append("fi; ");
-        // Overwrite launcher mask and border with the unconstrained masks
-        sb.append("if [ -d \"$SRC\"/launcher ]; then ");
-        sb.append("cp \"$SRC\"/launcher/icon_border.png $TD/launcher/icon_border.png 2>/dev/null; ");
-        sb.append("cp \"$SRC\"/launcher/icon_border.png $TD/launcher/icon_border_two.png 2>/dev/null; ");
-        sb.append("for bf in $TD/launcher/icon_border*.png; do ");
-        sb.append("[ -f \"$bf\" ] && cp \"$SRC\"/launcher/icon_border.png \"$bf\" 2>/dev/null; ");
-        sb.append("done; ");
-        sb.append("cp \"$SRC\"/launcher/icon_mask.png $TD/launcher/icon_mask.png 2>/dev/null; ");
-        sb.append("cp \"$SRC\"/launcher/icon_mask.png $TD/launcher/icon_mask_two.png 2>/dev/null; ");
-        sb.append("cp \"$SRC\"/launcher/icon_mask.png $TD/launcher/icon_mask_three.png 2>/dev/null; ");
-        sb.append("for mf in $TD/launcher/icon_mask*.png; do ");
-        sb.append("[ -f \"$mf\" ] && cp \"$SRC\"/launcher/icon_mask.png \"$mf\" 2>/dev/null; ");
-        sb.append("done; ");
-        sb.append("for bg in $TD/launcher/icon_bg_*.png; do ");
-        sb.append("[ -f \"$bg\" ] && cp \"$SRC\"/launcher/icon_bg_default.png \"$bg\" 2>/dev/null; ");
-        sb.append("done; ");
-        sb.append("chmod -R 777 $TD/launcher 2>/dev/null; ");
-        sb.append("restorecon -RF $TD/launcher 2>/dev/null; ");
-        sb.append("fi; ");
-        // 3) The launcher keys its icon cache on theme_icons_style_explore —
+        // 2) The launcher keys its icon cache on theme_icons_style_explore —
         // without a flip it keeps serving the OLD bitmaps for already-cached
         // apps and only "new" icons get recolored (that is why recoloring was
         // partial). Origin Icons purges the cache the same way: empty the icon
@@ -2850,6 +2867,8 @@ public class Main extends Activity {
     // ---------------------------------------------------- settings theme page
     private View buildSettingsThemePage() {
         stMonet = prefs.getBoolean("st_monet", true);
+        stTintBg = prefs.getBoolean("st_tint_bg", true);
+        stTintText = prefs.getBoolean("st_tint_text", true);
         stColor = prefs.getInt("st_color", 0xFF3D7D56);
         if (stMonet) {
             stColor = getMonetPrimaryColor();
@@ -2920,15 +2939,22 @@ public class Main extends Activity {
         monetRowLp.topMargin = Ui.dp(this, 8);
 
         LinearLayout monetTextCol = Ui.col(this);
-        monetTextCol.addView(Ui.text(this, "Monet (цвета из обоев)", 14f, Ui.TEXT));
-        monetTextCol.addView(Ui.text(this, "Автоматически брать акцент из текущих обоев", 11.5f, Ui.MUTED));
+        monetTextCol.addView(Ui.text(this, "Monet", 14f, Ui.TEXT));
+        monetTextCol.addView(Ui.text(this, "Автовыбор цвета из обоев; выключите для ручного выбора", 11.5f, Ui.MUTED));
         monetRow.addView(monetTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final MaterialSwitch stMonetSw = new MaterialSwitch(this);
         stMonetSw.setChecked(stMonet);
         tintSwitch(stMonetSw);
+        stMonetSwField = stMonetSw;
         monetRow.addView(stMonetSw);
         modeCard.addView(monetRow, monetRowLp);
+
+        prevRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (stMonetSw.isChecked()) stMonetSw.setChecked(false);
+            }
+        });
 
         // Manual color selector container
         stManualBox = Ui.col(this);
@@ -2936,31 +2962,52 @@ public class Main extends Activity {
 
         String[] presets = {"#3D7D56", "#E53935", "#1E88E5", "#FDD835", "#8E24AA",
                 "#FB8C00", "#00ACC1", "#F06292", "#5D4037", "#455A64"};
-        LinearLayout swatchRow = new LinearLayout(this);
-        swatchRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-1, -2);
-        swLp.topMargin = Ui.dp(this, 12);
-        stManualBox.addView(swatchRow, swLp);
-        for (String hex : presets) {
-            final int color = parseColor(hex);
-            View sw = swatch(color);
-            sw.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    Ui.tap(v);
-                    setSettingsThemeColor(color);
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34));
-            lp.rightMargin = Ui.dp(this, 8);
-            swatchRow.addView(sw, lp);
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout swatchRow = new LinearLayout(this);
+            swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-1, -2);
+            swLp.topMargin = Ui.dp(this, rowIdx == 0 ? 12 : 8);
+            stManualBox.addView(swatchRow, swLp);
+            for (int colIdx = 0; colIdx < 5; colIdx++) {
+                final int color = parseColor(presets[rowIdx * 5 + colIdx]);
+                View sw = swatch(color);
+                sw.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Ui.tap(v);
+                        setSettingsThemeColor(color);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 34), 1f);
+                if (colIdx < 4) lp.rightMargin = Ui.dp(this, 8);
+                swatchRow.addView(sw, lp);
+            }
         }
+
+        float[] hsv = new float[3];
+        Color.colorToHSV(stColor, hsv);
+        Slider.OnChangeListener hsvListener = new Slider.OnChangeListener() {
+            @Override public void onValueChange(Slider slider, float value, boolean fromUser) {
+                if (!fromUser || stSyncingColor || stHueSlider == null || stSatSlider == null || stValSlider == null) return;
+                int c = Color.HSVToColor(new float[]{
+                        stHueSlider.getValue(),
+                        stSatSlider.getValue() / 100f,
+                        stValSlider.getValue() / 100f
+                });
+                stSyncingColor = true;
+                setSettingsThemeColor(c);
+                stSyncingColor = false;
+            }
+        };
+        stHueSlider = addThemeColorSlider(stManualBox, "Оттенок", 0f, 360f, hsv[0], hsvListener);
+        stSatSlider = addThemeColorSlider(stManualBox, "Насыщенность", 0f, 100f, hsv[1] * 100f, hsvListener);
+        stValSlider = addThemeColorSlider(stManualBox, "Яркость", 15f, 100f, Math.max(15f, hsv[2] * 100f), hsvListener);
 
         // HEX input row
         LinearLayout hexRow = new LinearLayout(this);
         hexRow.setOrientation(LinearLayout.HORIZONTAL);
         hexRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams hexLp = new LinearLayout.LayoutParams(-1, -2);
-        hexLp.topMargin = Ui.dp(this, 12);
+        hexLp.topMargin = Ui.dp(this, 10);
         stManualBox.addView(hexRow, hexLp);
         hexRow.addView(Ui.label(this, "HEX:", 13f, Ui.MUTED));
         stColorInput = new EditText(this);
@@ -2978,6 +3025,7 @@ public class Main extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
+                if (stSyncingColor) return;
                 try {
                     setSettingsThemeColor(parseColor(s.toString().trim()));
                 } catch (Throwable ignored) {}
@@ -2985,6 +3033,25 @@ public class Main extends Activity {
         });
 
         modeCard.addView(stManualBox);
+
+        stTintBgSwField = addThemeSwitchRow(modeCard, "Тонировать фон и карточки",
+                "Окрашивает фон экранов и карточки пунктов", stTintBg,
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        Ui.tap(b);
+                        stTintBg = checked;
+                        saveSettingsThemePrefs();
+                    }
+                });
+        stTintTextSwField = addThemeSwitchRow(modeCard, "Красить заголовки и иконки",
+                "Подкрашивает текст разделов, стрелки и иконки", stTintText,
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        Ui.tap(b);
+                        stTintText = checked;
+                        saveSettingsThemePrefs();
+                    }
+                });
 
         stMonetSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
@@ -3003,15 +3070,25 @@ public class Main extends Activity {
         modeCardLp.bottomMargin = Ui.dp(this, 14);
         root.addView(modeCard, modeCardLp);
 
-        // ---- apply button
+        // ---- apply / reset color buttons
+        LinearLayout stActRow = Ui.row(this);
         View apply = pillButton(M3Icons.play(Ui.ACCENT, Ui.dp(this, 18)),
-                "Перекрасить Настройки",
+                "Перекрасить",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { runSettingsThemeApply(); }
                 });
+        stActRow.addView(apply, new LinearLayout.LayoutParams(0, -2, 1f));
+        View resetThemeBtn = pillButton(M3Icons.stop(Ui.MUTED, Ui.dp(this, 18)),
+                "Сбросить",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runSettingsThemeReset(); }
+                });
+        LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        rtLp.leftMargin = Ui.dp(this, 10);
+        stActRow.addView(resetThemeBtn, rtLp);
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(-1, -2);
         applyLp.bottomMargin = Ui.dp(this, 14);
-        root.addView(apply, applyLp);
+        root.addView(stActRow, applyLp);
 
         // ---- status card
         LinearLayout statusCard = Ui.col(this);
@@ -3023,8 +3100,242 @@ public class Main extends Activity {
         statusLp.bottomMargin = Ui.dp(this, 14);
         root.addView(statusCard, statusLp);
 
+        // ---- About Phone card image replacement (only the rounded card photo)
+        LinearLayout aboutCard = Ui.col(this);
+        aboutCard.setBackground(Ui.shape(this, Ui.SURFACE, 12f, Ui.BORDER_SOFT, 1f));
+        aboutCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        aboutCard.addView(Ui.section(this, "Карточка в «О телефоне»"));
+
+        TextView aboutDesc = Ui.text(this,
+                "Заменяет только картинку вместо логотипа OriginOS, оставляя фон карточки.",
+                11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams aboutDescLp = new LinearLayout.LayoutParams(-1, -2);
+        aboutDescLp.topMargin = Ui.dp(this, 4);
+        aboutCard.addView(aboutDesc, aboutDescLp);
+
+        aboutImgPreview = new ImageView(this);
+        aboutImgPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        aboutImgPreview.setBackground(Ui.shape(this, Ui.INPUT_BG, 14f, Ui.BORDER, 1f));
+        aboutImgPreview.setClipToOutline(true);
+        if (prefs.getBoolean("about_img_active", false)) {
+            File savedPreview = new File(getFilesDir(), "about_card_active.png");
+            if (savedPreview.exists()) {
+                Bitmap b = BitmapFactory.decodeFile(savedPreview.getAbsolutePath());
+                if (b != null) aboutImgPreview.setImageBitmap(b);
+            }
+        }
+        LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 160));
+        pvLp.topMargin = Ui.dp(this, 10);
+        aboutCard.addView(aboutImgPreview, pvLp);
+
+        View pickPhotoBtn = pillButton(M3Icons.folder(Ui.ACCENT, Ui.dp(this, 18)),
+                "Выбрать фото",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickAboutPhoto(); }
+                });
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(-1, -2);
+        ppLp.topMargin = Ui.dp(this, 10);
+        aboutCard.addView(pickPhotoBtn, ppLp);
+
+        LinearLayout aboutActRow = Ui.row(this);
+        View applyPhotoBtn = pillButton(M3Icons.play(Ui.ACCENT, Ui.dp(this, 18)),
+                "Установить",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runAboutPhotoApply(); }
+                });
+        aboutActRow.addView(applyPhotoBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        View resetPhotoBtn = pillButton(M3Icons.stop(Ui.MUTED, Ui.dp(this, 18)),
+                "Сбросить",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runAboutPhotoReset(); }
+                });
+        LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        rpLp.leftMargin = Ui.dp(this, 10);
+        aboutActRow.addView(resetPhotoBtn, rpLp);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(-1, -2);
+        arLp.topMargin = Ui.dp(this, 10);
+        aboutCard.addView(aboutActRow, arLp);
+
+        aboutImgStatus = Ui.text(this, "Выберите фото (подгонится под 1248×824)", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams aisLp = new LinearLayout.LayoutParams(-1, -2);
+        aisLp.topMargin = Ui.dp(this, 8);
+        aboutCard.addView(aboutImgStatus, aisLp);
+
+        LinearLayout.LayoutParams aboutCardLp = new LinearLayout.LayoutParams(-1, -2);
+        aboutCardLp.bottomMargin = Ui.dp(this, 14);
+        root.addView(aboutCard, aboutCardLp);
+
+        // ---- About Phone custom strings
+        LinearLayout strCard = Ui.col(this);
+        strCard.setBackground(Ui.shape(this, Ui.SURFACE, 12f, Ui.BORDER_SOFT, 1f));
+        strCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        strCard.addView(Ui.section(this, "Строки в «О телефоне»"));
+        TextView strDesc = Ui.text(this,
+                "Переопределяет подписи карточек в «О телефоне». Пустое поле — сток.",
+                11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams strDescLp = new LinearLayout.LayoutParams(-1, -2);
+        strDescLp.topMargin = Ui.dp(this, 4);
+        strCard.addView(strDesc, strDescLp);
+
+        aboutStrDevInput = addAboutStrField(strCard, "Заголовок имени устройства",
+                prefs.getString("about_str_device", ""));
+        aboutStrChipInput = addAboutStrField(strCard, "Заголовок строки «Процессор»",
+                prefs.getString("about_str_chip", ""));
+        aboutStrDispInput = addAboutStrField(strCard, "Подпись дисплей-чипа",
+                prefs.getString("about_str_display", ""));
+
+        LinearLayout strActRow = Ui.row(this);
+        View applyStrBtn = pillButton(M3Icons.play(Ui.ACCENT, Ui.dp(this, 18)),
+                "Применить строки",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runAboutStringsApply(); }
+                });
+        strActRow.addView(applyStrBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        View resetStrBtn = pillButton(M3Icons.stop(Ui.MUTED, Ui.dp(this, 18)),
+                "Сбросить",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runAboutStringsReset(); }
+                });
+        LinearLayout.LayoutParams rsrLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        rsrLp.leftMargin = Ui.dp(this, 10);
+        strActRow.addView(resetStrBtn, rsrLp);
+        LinearLayout.LayoutParams sarLp = new LinearLayout.LayoutParams(-1, -2);
+        sarLp.topMargin = Ui.dp(this, 10);
+        strCard.addView(strActRow, sarLp);
+
+        aboutStrStatus = Ui.text(this, "Независимо от цветов и картинки карточки", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams assLp = new LinearLayout.LayoutParams(-1, -2);
+        assLp.topMargin = Ui.dp(this, 8);
+        strCard.addView(aboutStrStatus, assLp);
+
+        LinearLayout.LayoutParams strCardLp = new LinearLayout.LayoutParams(-1, -2);
+        strCardLp.bottomMargin = Ui.dp(this, 14);
+        root.addView(strCard, strCardLp);
+
+        // ---- Settings keyword search & text replacement
+        LinearLayout searchStrCard = Ui.col(this);
+        searchStrCard.setBackground(Ui.shape(this, Ui.SURFACE, 12f, Ui.BORDER_SOFT, 1f));
+        searchStrCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        searchStrCard.addView(Ui.section(this, "Поиск и замена текстов Настроек"));
+
+        TextView searchStrDesc = Ui.text(this,
+                "Ищет по текущему русскому тексту или имени ресурса в Settings.apk. После применения Настройки перезапустятся.",
+                11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams ssdLp = new LinearLayout.LayoutParams(-1, -2);
+        ssdLp.topMargin = Ui.dp(this, 4);
+        searchStrCard.addView(searchStrDesc, ssdLp);
+
+        customStrSearchInput = new EditText(this);
+        customStrSearchInput.setHint("Например: Wi-Fi, Режим полета, Bluetooth");
+        customStrSearchInput.setHintTextColor(Ui.MUTED);
+        customStrSearchInput.setTextSize(13f);
+        customStrSearchInput.setTextColor(Ui.TEXT);
+        customStrSearchInput.setSingleLine(true);
+        customStrSearchInput.setBackground(Ui.shape(this, Ui.INPUT_BG, 8f, Ui.BORDER, 1f));
+        customStrSearchInput.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        LinearLayout.LayoutParams csiLp = new LinearLayout.LayoutParams(-1, -2);
+        csiLp.topMargin = Ui.dp(this, 10);
+        searchStrCard.addView(customStrSearchInput, csiLp);
+
+        customStrStatus = Ui.text(this, "Индексирую строки Настроек…", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams cssLp = new LinearLayout.LayoutParams(-1, -2);
+        cssLp.topMargin = Ui.dp(this, 8);
+        searchStrCard.addView(customStrStatus, cssLp);
+
+        customStrListBox = Ui.col(this);
+        LinearLayout.LayoutParams cslLp = new LinearLayout.LayoutParams(-1, -2);
+        cslLp.topMargin = Ui.dp(this, 8);
+        searchStrCard.addView(customStrListBox, cslLp);
+
+        bulkReplaceBtn = pillButton(M3Icons.font(Ui.ACCENT, Ui.dp(this, 18)),
+                "Найти все и заменить",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showBulkReplaceDialog(); }
+                });
+        bulkReplaceBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
+        brLp.topMargin = Ui.dp(this, 10);
+        searchStrCard.addView(bulkReplaceBtn, brLp);
+
+        LinearLayout customActRow = Ui.row(this);
+        View applyCustomStrBtn = pillButton(M3Icons.play(Ui.ACCENT, Ui.dp(this, 18)),
+                "Применить замены",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runCustomStringsApply(); }
+                });
+        customActRow.addView(applyCustomStrBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        View resetCustomStrBtn = pillButton(M3Icons.stop(Ui.MUTED, Ui.dp(this, 18)),
+                "Сбросить все",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runCustomStringsReset(); }
+                });
+        LinearLayout.LayoutParams rcsLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        rcsLp.leftMargin = Ui.dp(this, 10);
+        customActRow.addView(resetCustomStrBtn, rcsLp);
+        LinearLayout.LayoutParams carLp = new LinearLayout.LayoutParams(-1, -2);
+        carLp.topMargin = Ui.dp(this, 10);
+        searchStrCard.addView(customActRow, carLp);
+
+        LinearLayout.LayoutParams searchCardLp = new LinearLayout.LayoutParams(-1, -2);
+        searchCardLp.bottomMargin = Ui.dp(this, 14);
+        root.addView(searchStrCard, searchCardLp);
+
+        // ---- Export / import settings theme + strings preset
+        LinearLayout presetCard = Ui.col(this);
+        presetCard.setBackground(Ui.shape(this, Ui.SURFACE, 12f, Ui.BORDER_SOFT, 1f));
+        presetCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        presetCard.addView(Ui.section(this, "Экспорт и импорт пресета"));
+        TextView presetDesc = Ui.text(this,
+                "Сохраняет или загружает в JSON все цвета, режим Monet, строки «О телефоне» и все текстовые замены.",
+                11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(-1, -2);
+        pdLp.topMargin = Ui.dp(this, 4);
+        presetCard.addView(presetDesc, pdLp);
+
+        LinearLayout presetRow = Ui.row(this);
+        View expBtn = pillButton(M3Icons.folder(Ui.ACCENT, Ui.dp(this, 18)),
+                "Экспорт JSON",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { exportSettingsPreset(); }
+                });
+        presetRow.addView(expBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        View impBtn = pillButton(M3Icons.play(Ui.SECONDARY, Ui.dp(this, 18)),
+                "Импорт JSON",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { importSettingsPreset(); }
+                });
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ibLp.leftMargin = Ui.dp(this, 10);
+        presetRow.addView(impBtn, ibLp);
+        LinearLayout.LayoutParams prRowLp = new LinearLayout.LayoutParams(-1, -2);
+        prRowLp.topMargin = Ui.dp(this, 10);
+        presetCard.addView(presetRow, prRowLp);
+
+        presetStatus = Ui.text(this, "Формат: JSON (без привязки к картинке карточки)", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(-1, -2);
+        psLp.topMargin = Ui.dp(this, 8);
+        presetCard.addView(presetStatus, psLp);
+
+        LinearLayout.LayoutParams presetCardLp = new LinearLayout.LayoutParams(-1, -2);
+        presetCardLp.bottomMargin = Ui.dp(this, 14);
+        root.addView(presetCard, presetCardLp);
+
+        customStrSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (customStrSearchTask != null) h.removeCallbacks(customStrSearchTask);
+                customStrSearchTask = new Runnable() {
+                    @Override public void run() { renderCustomStringsList(); }
+                };
+                h.postDelayed(customStrSearchTask, 180L);
+            }
+        });
+        ensureSettingsStringsIndexed();
+        renderCustomStringsList();
+
         TextView note = Ui.text(this,
-                "Генерирует системный акцент через Fabricated Overlay и тему OriginOS. Требуется режим игры.",
+                "Патчит ресурсы Настроек OriginOS (переключатели, акценты, ползунки, фон и «О телефоне») без затрагивания системного сервера.",
                 11.5f, Ui.MUTED);
         LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
         noteLp.bottomMargin = Ui.dp(this, 24);
@@ -3043,6 +3354,43 @@ public class Main extends Activity {
         }
     }
 
+    private Slider addThemeColorSlider(LinearLayout parent, String label, float min, float max,
+                                         float initial, Slider.OnChangeListener listener) {
+        TextView lbl = Ui.text(this, label, 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(-1, -2);
+        lLp.topMargin = Ui.dp(this, 10);
+        parent.addView(lbl, lLp);
+        Slider slider = new Slider(this);
+        slider.setValueFrom(min);
+        slider.setValueTo(max);
+        slider.setValue(Math.max(min, Math.min(max, initial)));
+        slider.setTrackActiveTintList(android.content.res.ColorStateList.valueOf(stColor));
+        slider.setTrackInactiveTintList(android.content.res.ColorStateList.valueOf(Ui.SURFACE_HIGH));
+        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(stColor));
+        slider.setHaloTintList(android.content.res.ColorStateList.valueOf(0x33000000 | (stColor & 0xFFFFFF)));
+        slider.addOnChangeListener(listener);
+        parent.addView(slider, new LinearLayout.LayoutParams(-1, -2));
+        return slider;
+    }
+
+    private void syncHsvSliders(int color) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(color, hsv);
+        boolean was = stSyncingColor;
+        stSyncingColor = true;
+        if (stHueSlider != null) stHueSlider.setValue(hsv[0]);
+        if (stSatSlider != null) stSatSlider.setValue(hsv[1] * 100f);
+        if (stValSlider != null) stValSlider.setValue(Math.max(15f, hsv[2] * 100f));
+        android.content.res.ColorStateList csl = android.content.res.ColorStateList.valueOf(color);
+        for (Slider s : new Slider[]{stHueSlider, stSatSlider, stValSlider}) {
+            if (s != null) {
+                s.setTrackActiveTintList(csl);
+                s.setThumbTintList(csl);
+            }
+        }
+        stSyncingColor = was;
+    }
+
     private void setSettingsThemeColor(int color) {
         stColor = color;
         if (stColorInput != null) {
@@ -3050,6 +3398,17 @@ public class Main extends Activity {
             if (!stColorInput.getText().toString().equals(hex)) {
                 stColorInput.setText(hex);
                 stColorInput.setSelection(hex.length());
+            }
+        }
+        if (!stSyncingColor) {
+            syncHsvSliders(color);
+        } else {
+            android.content.res.ColorStateList csl = android.content.res.ColorStateList.valueOf(color);
+            for (Slider s : new Slider[]{stHueSlider, stSatSlider, stValSlider}) {
+                if (s != null) {
+                    s.setTrackActiveTintList(csl);
+                    s.setThumbTintList(csl);
+                }
             }
         }
         if (stPreviewSwatch != null) {
@@ -3063,11 +3422,369 @@ public class Main extends Activity {
         saveSettingsThemePrefs();
     }
 
+    private MaterialSwitch addThemeSwitchRow(LinearLayout parent, String title, String sub, boolean checked,
+                                             android.widget.CompoundButton.OnCheckedChangeListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+        rLp.topMargin = Ui.dp(this, 12);
+        LinearLayout textCol = Ui.col(this);
+        textCol.addView(Ui.text(this, title, 14f, Ui.TEXT));
+        textCol.addView(Ui.text(this, sub, 11.5f, Ui.MUTED));
+        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        MaterialSwitch sw = new MaterialSwitch(this);
+        sw.setChecked(checked);
+        tintSwitch(sw);
+        sw.setOnCheckedChangeListener(listener);
+        row.addView(sw);
+        parent.addView(row, rLp);
+        return sw;
+    }
+
+    private EditText addAboutStrField(LinearLayout parent, String label, String initial) {
+        TextView lbl = Ui.text(this, label, 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(-1, -2);
+        lLp.topMargin = Ui.dp(this, 10);
+        parent.addView(lbl, lLp);
+        EditText et = new EditText(this);
+        et.setText(initial);
+        et.setHint("По умолчанию");
+        et.setHintTextColor(Ui.MUTED);
+        et.setTextSize(13f);
+        et.setTextColor(Ui.TEXT);
+        et.setSingleLine(true);
+        et.setBackground(Ui.shape(this, Ui.INPUT_BG, 8f, Ui.BORDER, 1f));
+        et.setPadding(Ui.dp(this, 10), Ui.dp(this, 7), Ui.dp(this, 10), Ui.dp(this, 7));
+        LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(-1, -2);
+        eLp.topMargin = Ui.dp(this, 4);
+        parent.addView(et, eLp);
+        return et;
+    }
+
     private void saveSettingsThemePrefs() {
         prefs.edit()
                 .putBoolean("st_monet", stMonet)
+                .putBoolean("st_tint_bg", stTintBg)
+                .putBoolean("st_tint_text", stTintText)
                 .putInt("st_color", stColor)
                 .apply();
+    }
+
+    private void saveAboutStringsPrefs() {
+        String sDev = aboutStrDevInput != null ? aboutStrDevInput.getText().toString().trim() : prefs.getString("about_str_device", "");
+        String sChip = aboutStrChipInput != null ? aboutStrChipInput.getText().toString().trim() : prefs.getString("about_str_chip", "");
+        String sDisp = aboutStrDispInput != null ? aboutStrDispInput.getText().toString().trim() : prefs.getString("about_str_display", "");
+        prefs.edit()
+                .putString("about_str_device", sDev)
+                .putString("about_str_chip", sChip)
+                .putString("about_str_display", sDisp)
+                .apply();
+    }
+
+    private static int blendArgb(int base, int overlay, float ratio) {
+        float inv = 1f - ratio;
+        int r = Math.round(Color.red(base) * inv + Color.red(overlay) * ratio);
+        int g = Math.round(Color.green(base) * inv + Color.green(overlay) * ratio);
+        int b = Math.round(Color.blue(base) * inv + Color.blue(overlay) * ratio);
+        return Color.argb(0xFF, r, g, b);
+    }
+
+    private static void appendXmlColor(StringBuilder sb, String name, int argb) {
+        sb.append("  <color name=\"").append(name).append("\">#")
+                .append(String.format(java.util.Locale.US, "%08x", argb))
+                .append("</color>\n");
+    }
+
+    private static String escapeXmlText(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static byte[] readFileBytes(File f) throws IOException {
+        byte[] buf = new byte[(int) f.length()];
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+            int off = 0;
+            while (off < buf.length) {
+                int r = fis.read(buf, off, buf.length - off);
+                if (r < 0) break;
+                off += r;
+            }
+        }
+        return buf;
+    }
+
+    private static void writeFileBytes(File f, byte[] data) throws IOException {
+        try (FileOutputStream fos = new FileOutputStream(f)) {
+            fos.write(data);
+        }
+    }
+
+    private SharedPreferences customStrPrefs() {
+        return getSharedPreferences("gctune_settings_strings", MODE_PRIVATE);
+    }
+
+    private java.util.LinkedHashMap<String, String> collectSettingsStrings() {
+        java.util.LinkedHashMap<String, String> map = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, ?> en : customStrPrefs().getAll().entrySet()) {
+            Object v = en.getValue();
+            if (v instanceof String) {
+                String trimmed = ((String) v).trim();
+                if (!trimmed.isEmpty()) map.put(en.getKey(), trimmed);
+            }
+        }
+        String sDev = prefs.getString("about_str_device", "").trim();
+        String sChip = prefs.getString("about_str_chip", "").trim();
+        String sDisp = prefs.getString("about_str_display", "").trim();
+        if (!sDev.isEmpty()) map.put("vivo_origin_device_name_title", sDev);
+        if (!sChip.isEmpty()) map.put("cpu_info", sChip);
+        if (!sDisp.isEmpty()) map.put("vivo_origin_intelligent_display_chip", sDisp);
+        return map;
+    }
+
+    private String buildSettingsThemeXml() {
+        boolean colorActive = prefs.getBoolean("st_theme_active", false);
+        java.util.LinkedHashMap<String, String> strMap = collectSettingsStrings();
+        if (!colorActive && strMap.isEmpty()) return null;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n");
+        if (colorActive) {
+            int rgb = prefs.getInt("st_color", stColor) & 0xFFFFFF;
+            int cFull = 0xFF000000 | rgb;
+            int c4d = 0x4D000000 | rgb;
+            int c33 = 0x33000000 | rgb;
+            int c66 = 0x66000000 | rgb;
+            String[] fullNames = {
+                    "primary_color_overlay", "primary_color_overlay_night",
+                    "settings_theme_color", "settings_primary_color", "vivo_theme_primary_color",
+                    "switch_accent_color", "theme_accent", "icon_accent",
+                    "color_accent_selector", "preference_fallback_accent_color",
+                    "accent_material_dark", "accent_material_light",
+                    "settingslib_accent_device_default_dark", "settingslib_accent_device_default_light",
+                    "settingslib_accent_primary_device_default", "settingslib_colorAccentPrimary", "settingslib_dialog_accent",
+                    "m3_sys_color_dark_primary", "m3_sys_color_light_primary",
+                    "m3_sys_color_dynamic_dark_primary", "m3_sys_color_dynamic_light_primary", "materialColorPrimary",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_rom15_0",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_day_mode_rom15_0",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_night_mode_rom15_0",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_rom14_0",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_day_mode_rom14_0",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_night_mode_rom14_0",
+                    "originui_vcomponents_moveboolbutton_ring_endColor_rom13_5",
+                    "originui_vcomponents_moveboolbutton_loading_ring_endColor_rom15_0",
+                    "originui_vcomponents_vmoveboolbutton_ring_endColor_vos7_0",
+                    "originui_vcomponents_vmoveboolbutton_ring_endColor_vos6_0",
+                    "originui_vcomponents_vmoveboolbutton_material_color",
+                    "originui_vcomponents_vmoveboolbutton_material_color_day",
+                    "originui_vcomponents_vmoveboolbutton_material_color_night",
+                    "originui_vmoveboolbutton_ring_end_color_rom13_5",
+                    "originui_seekbar_color_seekbar_progress_rom13_5",
+                    "originui_seekbar_color_seekbar_progress_vos5_0",
+                    "originui_seekbar_progress_color_vos6_0",
+                    "originui_seekbar_progress_color_vos7_0",
+                    "originui_seekbar_color_seekbar_thumb_rom13_5",
+                    "originui_seekbar_color_seekbar_thumb_rom16_0",
+                    "originui_seekbar_color_seekbar_thumb_vos7_0",
+                    "originui_seekbar_thumb_color_rom13_5",
+                    "originui_seekbar_thumb_color_vos6_0",
+                    "originui_seekbar_track_gradient_startColor_rom13_5",
+                    "originui_seekbar_track_gradient_endColor_rom13_5",
+                    "originui_seekbar_track_gradient_startColor_rom15_0",
+                    "originui_seekbar_track_gradient_endColor_rom15_0",
+                    "originui_seekbar_track_gradient_startColor_rom16_0",
+                    "originui_seekbar_track_gradient_endColor_rom16_0",
+                    "originui_seekbar_track_gradient_endColor_vos7_0",
+                    "originui_progressbar_circle_color_rom14_0",
+                    "originui_progressbar_circle_color_rom15_0",
+                    "originui_progressbar_circle_color_rom16_0",
+                    "originui_progressbar_circle_color_vos7_0",
+                    "originui_progressbar_horizontal_progress_rom13_5",
+                    "originui_progressbar_horizontal_progress_rom15_0",
+                    "originui_progressbar_horizontal_progress_vos7_0",
+                    "originui_selection_checkbox_frame_color_rom13_5",
+                    "originui_selection_checkbox_frame_color_rom15_0",
+                    "originui_selection_checkbox_frame_color_rom16_0",
+                    "originui_selection_radio_frame_color_rom13_5",
+                    "originui_selection_radio_frame_color_rom15_0",
+                    "originui_selection_radio_frame_color_rom16_0",
+                    "originui_dialog_btn_mark_text_color",
+                    "originui_dialog_btn_mark_text_night_color",
+                    "originui_vlistpopupwindow_item_mark_color_rom13_5",
+                    "originui_vscrollbar_fastThumbDrawable_color_rom16_0",
+                    "originui_vtablayout_button_item_select_color_rom15_0",
+                    "originui_vtablayout_item_select_color_rom15_0",
+                    "originui_vtablayout_item_select_color_rom16_0",
+                    "originui_vtablayout_item_indicator_color_rom13_0",
+                    "switch_ring_endColor"
+            };
+            for (String n : fullNames) appendXmlColor(sb, n, cFull);
+
+            String[] alpha4dNames = {
+                    "settings_theme_color_30",
+                    "switch_bg_endColor",
+                    "originui_vcomponents_moveboolbutton_bg_endColor_rom15_0",
+                    "originui_vcomponents_moveboolbutton_bg_endColor_night_mode_rom15_0",
+                    "originui_vcomponents_moveboolbutton_loading_endColor_rom15_0",
+                    "originui_vcomponents_vmoveboolbutton_bg_endColor_vos7_0",
+                    "originui_vcomponents_vmoveboolbutton_bg_endColor_vos6_0"
+            };
+            for (String n : alpha4dNames) appendXmlColor(sb, n, c4d);
+
+            appendXmlColor(sb, "originui_vcomponents_moveboolbutton_bg_endColor_day_mode_rom15_0", c33);
+
+            String[] alpha66Names = {
+                    "originui_vcomponents_moveboolbutton_bg_endColor_rom14_0",
+                    "originui_vcomponents_moveboolbutton_bg_endColor_day_mode_rom14_0",
+                    "originui_vcomponents_moveboolbutton_bg_endColor_night_mode_rom14_0",
+                    "originui_vcomponents_moveboolbutton_bg_endColor_rom13_5",
+                    "originui_vmoveboolbutton_bg_end_color_rom13_5"
+            };
+            for (String n : alpha66Names) appendXmlColor(sb, n, c66);
+
+            boolean night = (getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            if (prefs.getBoolean("st_tint_bg", true)) {
+                int bg = night ? blendArgb(0xFF000000, cFull, 0.11f) : blendArgb(0xFFF5F5F7, cFull, 0.10f);
+                int card = night ? blendArgb(0xFF000000, cFull, 0.22f) : blendArgb(0xFFFFFFFF, cFull, 0.06f);
+                for (String n : new String[]{
+                        "origin_settings_bg", "origin_settings_bg_rom13",
+                        "background_color_rom15_0", "dashboard_background_color",
+                        "preference_card_background_rom15_0",
+                        "settings_preference_card_background_color",
+                        "settings_preference_card_background_color_overlay",
+                        "settings_preference_card_background_color_overlay_night",
+                        "originui_vtoolbar_background_color_black_style_rom15_0",
+                        "originui_vtoolbar_background_color_black_style_nonight_rom15_0",
+                        "originui_vtoolbar_background_color_black_style_nonight_cardstyle_rom15_0",
+                        "vigour_shadow_dark_background",
+                        "vivo_card_style_bg_root_view_color",
+                        "originui_vsearchview_bg_card_style_color_rom13_0",
+                        "originui_vsearchview_bg_color_rom13_0",
+                        "originui_vsearchview_result_background_light_rom13_0",
+                        "originui_bottomnavigationview_background_color_cardstyle_rom15_0",
+                        "originui_bottomnavigationview_background_color_rom13_5",
+                        "originui_bottomnavigationview_background_color_vos6_0",
+                        "originui_vtoolbar_aiosbg_color_black_style_nonight_rom15_0",
+                        "originui_vblur_linearlayout_background_color_black_style_nonight_rom15_0"
+                }) {
+                    appendXmlColor(sb, n, bg);
+                }
+                for (String n : new String[]{
+                        "originui_vclickdrawable_card_default_background",
+                        "settings_dashboard_preference_background",
+                        "vivo_item_widget_background_color",
+                        "vivo_item_widget_background_color_rom_14",
+                        "originui_vsearchview_2_content_background_color_rom16_0"
+                }) {
+                    appendXmlColor(sb, n, card);
+                }
+            }
+            if (prefs.getBoolean("st_tint_text", true)) {
+                int textCol = night ? blendArgb(cFull, 0xFFFFFFFF, 0.45f) : blendArgb(cFull, 0xFF000000, 0.35f);
+                for (String n : new String[]{
+                        "originui_vlistitem_content_title_color_rom16_0",
+                        "originui_vlistitem_content_title_color_rom14_0",
+                        "originui_vlistitem_content_title_color_rom13_0",
+                        "originui_vlistitem_content_title_color_vos7_0",
+                        "settings_preference_title_color_overlay",
+                        "settings_preference_title_color_overlay_night",
+                        "vivo_title_color",
+                        "origin_settings_content",
+                        "origin_phone_title",
+                        "originui_vtoolbar_title_text_color_rom16_0",
+                        "originui_g2_color_rom16_0",
+                        "originui_vsearchview_2_right_button_color_rom16_0",
+                        "vivo_settings_icon_in_breathing"
+                }) {
+                    appendXmlColor(sb, n, textCol);
+                }
+                for (String n : new String[]{
+                        "originui_vlistitem_arrow_color_rom16_0",
+                        "originui_vlistitem_arrow_color_rom15_0",
+                        "settings_preference_arrow_color_overlay",
+                        "settings_preference_arrow_color_overlay_night",
+                        "origin_vertical_split_line"
+                }) {
+                    appendXmlColor(sb, n, cFull);
+                }
+            }
+        }
+        for (java.util.Map.Entry<String, String> en : collectSettingsStrings().entrySet()) {
+            sb.append("  <string name=\"").append(escapeXmlText(en.getKey())).append("\">")
+                    .append(escapeXmlText(en.getValue())).append("</string>\n");
+        }
+        sb.append("</vivo_theme_values>\n");
+        return sb.toString();
+    }
+
+    /** Builds unified /data/bbkcore/theme/com.android.settings zip (values + photo if active), or returns null to remove it. */
+    private String stageUnifiedSettingsThemeZip() throws IOException {
+        String xml = buildSettingsThemeXml();
+        boolean imgActive = prefs.getBoolean("about_img_active", false);
+        File actPng = new File(getFilesDir(), "about_card_active.png");
+        File actWebp = new File(getFilesDir(), "about_card_active.webp");
+        if (!actPng.exists() || !actWebp.exists()) imgActive = false;
+        if (xml == null && !imgActive) return null;
+
+        File dir = new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        dir.mkdirs();
+        File zipFile = new File(dir, "settings_theme.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
+            if (xml != null) {
+                zos.putNextEntry(new ZipEntry("theme_values.xml"));
+                zos.write(xml.getBytes("UTF-8"));
+                zos.closeEntry();
+            }
+            if (imgActive) {
+                byte[] pngBytes = readFileBytes(actPng);
+                byte[] webpBytes = readFileBytes(actWebp);
+                String shortName = prefs.getString("about_img_short", "CJo.webp");
+                String[] prefixes = {"", "res/", "res/drawable/",
+                        "drawable-sw360dp-xxxhdpi/", "drawable-sw360dp-xxhdpi/",
+                        "drawable-xxxhdpi/", "drawable-xxhdpi/"};
+                for (String p : prefixes) {
+                    zos.putNextEntry(new ZipEntry(p + "about_phone_origin_os_img.png"));
+                    zos.write(pngBytes);
+                    zos.closeEntry();
+                    zos.putNextEntry(new ZipEntry(p + shortName));
+                    zos.write(webpBytes);
+                    zos.closeEntry();
+                }
+            }
+        }
+        return zipFile.getAbsolutePath();
+    }
+
+    private String buildSettingsDeployCommand(String stagedZip, String settingsAction, String marker) {
+        String head = (stagedZip == null)
+                ? "rm -f /data/bbkcore/theme/com.android.settings; "
+                : "rm -f /data/bbkcore/theme/com.android.settings "
+                + "&& cp '" + stagedZip + "' /data/bbkcore/theme/com.android.settings "
+                + "&& chmod 644 /data/bbkcore/theme/com.android.settings "
+                + "&& rm -f '" + stagedZip + "'; ";
+        return head + "am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
+                + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + ";";
+    }
+
+    private void writeMonetOverlaySetting(int color, boolean reset) {
+        try {
+            if (reset) {
+                Settings.Secure.putString(cr, "theme_customization_overlay_packages", "{}");
+                return;
+            }
+            String hex = String.format("ff%06x", color & 0xFFFFFF);
+            String style = stMonet ? "VIBRANT" : "TONAL_SPOT";
+            long ts = System.currentTimeMillis();
+            String json = "{\"android.theme.customization.color_source\":\"preset\","
+                    + "\"android.theme.customization.color_index\":\"2\","
+                    + "\"android.theme.customization.theme_style\":\"" + style + "\","
+                    + "\"material_you_overlay_enable\":\"1\","
+                    + "\"android.theme.customization.system_palette\":\"" + hex + "\","
+                    + "\"android.theme.customization.accent_color\":\"" + hex + "\","
+                    + "\"_applied_timestamp\":\"" + ts + "\"}";
+            Settings.Secure.putString(cr, "theme_customization_overlay_packages", json);
+        } catch (Throwable ignored) {}
     }
 
     private void runSettingsThemeApply() {
@@ -3076,42 +3793,122 @@ public class Main extends Activity {
             return;
         }
         saveSettingsThemePrefs();
+        prefs.edit().putBoolean("st_theme_active", true).apply();
+        writeMonetOverlaySetting(stColor, false);
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            stStatus("Ошибка подготовки темы: " + t.getMessage(), Ui.ERROR);
+            return;
+        }
         stRun = true;
-        stStatus("Применяю акцент к системным Настройкам…", Ui.ACCENT);
+        stStatus("Применяю цвета OriginOS к Настройкам…", Ui.ACCENT);
         showStHint();
-        String cmd = settingsThemeCommand();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "SETTINGS_APPLIED");
         if (!apply(cmd)) {
             stRun = false;
             hideStHint();
-            stStatus("GC Tune не в списке игр — добавьте приложение и повторите", Ui.ERROR);
+            stStatus("Откройте режим игры (или запустите демон) и повторите", Ui.ERROR);
         }
     }
 
-    private String settingsThemeCommand() {
-        int c = stColor;
-        String hex = String.format("#%06X", c & 0xFFFFFF);
-        String argb = String.format("0x%08X", c);
-        final StringBuilder sb = new StringBuilder();
-        sb.append("COLOR='").append(hex).append("'; ");
-        sb.append("COLOR_INT='").append(argb).append("'; ");
-        sb.append("echo COLOR=$COLOR; ");
-        // 1) Fabricate runtime resource overlay for settings and framework
-        sb.append("cmd overlay fabricate --target android --name GCTuneAccent android:color/colorAccent 0x1c $COLOR_INT 2>/dev/null; ");
-        sb.append("cmd overlay fabricate --target com.android.settings --name GCTuneSettings theme_color 0x1c $COLOR_INT 2>/dev/null; ");
-        sb.append("cmd overlay fabricate --target com.android.settings --name GCTuneSettings colorAccent 0x1c $COLOR_INT 2>/dev/null; ");
-        // 2) Enable overlays
-        sb.append("cmd overlay enable android:GCTuneAccent 2>/dev/null; ");
-        sb.append("cmd overlay enable com.android.settings:GCTuneSettings 2>/dev/null; ");
-        // 3) OriginOS / BBK theme settings support
-        sb.append("settings put system theme_color \"$COLOR\" 2>/dev/null; ");
-        sb.append("settings put global theme_color \"$COLOR\" 2>/dev/null; ");
-        sb.append("settings put secure sys_accent_color \"$COLOR\" 2>/dev/null; ");
-        sb.append("settings put secure theme_customization_overlay_packages '{\"android.theme.customization.accent_color\":\"'$COLOR'\"}' 2>/dev/null; ");
-        // 4) Restart settings to apply changes cleanly
-        sb.append("am force-stop com.android.settings 2>/dev/null; ");
-        sb.append("am start -a android.settings.SETTINGS >/dev/null 2>&1; ");
-        sb.append("echo SETTINGS_APPLIED; ");
-        return sb.toString();
+    private void runSettingsThemeReset() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        prefs.edit().putBoolean("st_theme_active", false).apply();
+        writeMonetOverlaySetting(0, true);
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            stStatus("Ошибка сброса: " + t.getMessage(), Ui.ERROR);
+            return;
+        }
+        stRun = true;
+        stStatus("Сбрасываю цвета Настроек на сток…", Ui.PROMPT);
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "SETTINGS_RESET");
+        if (!apply(cmd)) {
+            stRun = false;
+            hideStHint();
+            stStatus("Откройте режим игры (или запустите демон) и повторите", Ui.ERROR);
+        }
+    }
+
+    private void runAboutStringsApply() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        saveAboutStringsPrefs();
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            if (aboutStrStatus != null) {
+                aboutStrStatus.setText("Ошибка: " + t.getMessage());
+                aboutStrStatus.setTextColor(Ui.ERROR);
+            }
+            return;
+        }
+        aboutImgRun = true;
+        if (aboutStrStatus != null) {
+            aboutStrStatus.setText("Применяю строки в «О телефоне»…");
+            aboutStrStatus.setTextColor(Ui.PROMPT);
+        }
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.DEVICE_INFO_SETTINGS", "ABOUT_STR_APPLIED");
+        if (!apply(cmd)) {
+            aboutImgRun = false;
+            hideStHint();
+            if (aboutStrStatus != null) {
+                aboutStrStatus.setText("Откройте режим игры (или запустите демон) и повторите");
+                aboutStrStatus.setTextColor(Ui.ERROR);
+            }
+        }
+    }
+
+    private void runAboutStringsReset() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        if (aboutStrDevInput != null) aboutStrDevInput.setText("");
+        if (aboutStrChipInput != null) aboutStrChipInput.setText("");
+        if (aboutStrDispInput != null) aboutStrDispInput.setText("");
+        prefs.edit()
+                .remove("about_str_device")
+                .remove("about_str_chip")
+                .remove("about_str_display")
+                .apply();
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            if (aboutStrStatus != null) {
+                aboutStrStatus.setText("Ошибка: " + t.getMessage());
+                aboutStrStatus.setTextColor(Ui.ERROR);
+            }
+            return;
+        }
+        aboutImgRun = true;
+        if (aboutStrStatus != null) {
+            aboutStrStatus.setText("Сбрасываю строки «О телефоне»…");
+            aboutStrStatus.setTextColor(Ui.PROMPT);
+        }
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.DEVICE_INFO_SETTINGS", "ABOUT_STR_RESET");
+        if (!apply(cmd)) {
+            aboutImgRun = false;
+            hideStHint();
+            if (aboutStrStatus != null) {
+                aboutStrStatus.setText("Откройте режим игры (или запустите демон) и повторите");
+                aboutStrStatus.setTextColor(Ui.ERROR);
+            }
+        }
     }
 
     private void stStatus(String msg, int color) {
@@ -3142,6 +3939,241 @@ public class Main extends Activity {
         }
     }
 
+    private void pickAboutPhoto() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(Intent.createChooser(intent, "Фото для «О телефоне»"), REQ_PICK_ABOUT_IMG);
+        } catch (Throwable t) {
+            toast("Проводник недоступен");
+        }
+    }
+
+    private void setAboutImgStatus(String msg, int color) {
+        if (aboutImgStatus != null) {
+            aboutImgStatus.setText(msg);
+            aboutImgStatus.setTextColor(color);
+        }
+    }
+
+    /** Resolves the current aapt2 short resource filename of about_phone_origin_os_img (e.g. CJo.webp). */
+    private String resolveAboutImgShortName() {
+        try {
+            android.content.res.Resources sRes = getPackageManager()
+                    .getResourcesForApplication("com.android.settings");
+            int id = sRes.getIdentifier("about_phone_origin_os_img", "drawable", "com.android.settings");
+            if (id != 0) {
+                TypedValue tv = new TypedValue();
+                sRes.getValue(id, tv, true);
+                if (tv.string != null) {
+                    String s = tv.string.toString();
+                    int slash = s.lastIndexOf('/');
+                    return slash >= 0 ? s.substring(slash + 1) : s;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "CJo.webp";
+    }
+
+    private static Bitmap centerCropScale(Bitmap src, int dstW, int dstH) {
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        float scale = Math.max((float) dstW / sw, (float) dstH / sh);
+        int cropW = Math.max(1, Math.round(dstW / scale));
+        int cropH = Math.max(1, Math.round(dstH / scale));
+        int x = Math.max(0, (sw - cropW) / 2);
+        int y = Math.max(0, (sh - cropH) / 2);
+        Bitmap out = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        c.drawBitmap(src, new Rect(x, y, Math.min(sw, x + cropW), Math.min(sh, y + cropH)),
+                new Rect(0, 0, dstW, dstH), null);
+        return out;
+    }
+
+    private void stageAboutPhoto(final Uri uri) {
+        aboutImgStaging = true;
+        aboutImgStagedReady = false;
+        setAboutImgStatus("Готовлю изображение (1248×824)…", Ui.PROMPT);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Bitmap decoded;
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        ImageDecoder.Source src = ImageDecoder.createSource(cr, uri);
+                        decoded = ImageDecoder.decodeBitmap(src, new ImageDecoder.OnHeaderDecodedListener() {
+                            @Override
+                            public void onHeaderDecoded(ImageDecoder decoder, ImageDecoder.ImageInfo info,
+                                                        ImageDecoder.Source source) {
+                                int w = info.getSize().getWidth();
+                                int h = info.getSize().getHeight();
+                                int maxDim = Math.max(w, h);
+                                if (maxDim > 2048) {
+                                    float r = 2048f / maxDim;
+                                    decoder.setTargetSize(Math.max(1, Math.round(w * r)),
+                                            Math.max(1, Math.round(h * r)));
+                                }
+                                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                            }
+                        });
+                    } else {
+                        BitmapFactory.Options opts = new BitmapFactory.Options();
+                        opts.inJustDecodeBounds = true;
+                        try (InputStream is1 = cr.openInputStream(uri)) {
+                            BitmapFactory.decodeStream(is1, null, opts);
+                        }
+                        int sample = 1;
+                        while (Math.max(opts.outWidth, opts.outHeight) / sample > 2048) sample *= 2;
+                        BitmapFactory.Options opts2 = new BitmapFactory.Options();
+                        opts2.inSampleSize = sample;
+                        try (InputStream is2 = cr.openInputStream(uri)) {
+                            decoded = BitmapFactory.decodeStream(is2, null, opts2);
+                        }
+                    }
+                    if (decoded == null) throw new IllegalStateException("не удалось декодировать фото");
+                    final Bitmap cardBmp = centerCropScale(decoded, 1248, 824);
+                    if (decoded != cardBmp) decoded.recycle();
+
+                    ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
+                    cardBmp.compress(Bitmap.CompressFormat.PNG, 100, pngOut);
+                    writeFileBytes(new File(getFilesDir(), "about_card_staged.png"), pngOut.toByteArray());
+
+                    ByteArrayOutputStream webpOut = new ByteArrayOutputStream();
+                    Bitmap.CompressFormat webpFmt = Build.VERSION.SDK_INT >= 30
+                            ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
+                    cardBmp.compress(webpFmt, 90, webpOut);
+                    writeFileBytes(new File(getFilesDir(), "about_card_staged.webp"), webpOut.toByteArray());
+
+                    final String sn = resolveAboutImgShortName();
+                    prefs.edit().putString("about_img_short", sn).apply();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            aboutImgStaging = false;
+                            aboutImgStagedReady = true;
+                            if (aboutImgPreview != null) aboutImgPreview.setImageBitmap(cardBmp);
+                            setAboutImgStatus("Готово к установке (ресурс " + sn + "). Нажмите «Установить».", Ui.ACCENT);
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            aboutImgStaging = false;
+                            aboutImgStagedReady = false;
+                            setAboutImgStatus("Ошибка: " + t.getMessage(), Ui.ERROR);
+                        }
+                    });
+                }
+            }
+        }, "gct-about-img").start();
+    }
+
+    private void runAboutPhotoApply() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        if (aboutImgStaging) {
+            toast("Фото ещё готовится");
+            return;
+        }
+        File stPng = new File(getFilesDir(), "about_card_staged.png");
+        File stWebp = new File(getFilesDir(), "about_card_staged.webp");
+        File actPng = new File(getFilesDir(), "about_card_active.png");
+        File actWebp = new File(getFilesDir(), "about_card_active.webp");
+        if (aboutImgStagedReady && stPng.exists() && stWebp.exists()) {
+            try {
+                writeFileBytes(actPng, readFileBytes(stPng));
+                writeFileBytes(actWebp, readFileBytes(stWebp));
+                prefs.edit().putBoolean("about_img_active", true).apply();
+            } catch (Throwable t) {
+                setAboutImgStatus("Ошибка сохранения: " + t.getMessage(), Ui.ERROR);
+                return;
+            }
+        } else if (!actPng.exists() || !actWebp.exists()) {
+            toast("Сначала выберите фото");
+            return;
+        } else {
+            prefs.edit().putBoolean("about_img_active", true).apply();
+        }
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            setAboutImgStatus("Ошибка упаковки: " + t.getMessage(), Ui.ERROR);
+            return;
+        }
+        aboutImgRun = true;
+        setAboutImgStatus("Устанавливаю фото в Настройки…", Ui.PROMPT);
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.DEVICE_INFO_SETTINGS", "ABOUT_IMG_APPLIED");
+        if (!apply(cmd)) {
+            aboutImgRun = false;
+            hideStHint();
+            setAboutImgStatus("Откройте режим игры (или запустите демон) и повторите", Ui.ERROR);
+        }
+    }
+
+    private void runAboutPhotoReset() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        prefs.edit().putBoolean("about_img_active", false).apply();
+        new File(getFilesDir(), "about_card_active.png").delete();
+        new File(getFilesDir(), "about_card_active.webp").delete();
+        if (!aboutImgStagedReady && aboutImgPreview != null) {
+            aboutImgPreview.setImageDrawable(null);
+        }
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            setAboutImgStatus("Ошибка сброса: " + t.getMessage(), Ui.ERROR);
+            return;
+        }
+        aboutImgRun = true;
+        setAboutImgStatus("Сбрасываю на сток…", Ui.PROMPT);
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.DEVICE_INFO_SETTINGS", "ABOUT_IMG_RESET");
+        if (!apply(cmd)) {
+            aboutImgRun = false;
+            hideStHint();
+            setAboutImgStatus("Откройте режим игры (или запустите демон) и повторите", Ui.ERROR);
+        }
+    }
+
+    private void aboutPhotoResult(boolean ok, Entry e) {
+        aboutImgRun = false;
+        hideStHint();
+        String out = (ok && e != null && e.out != null) ? e.out : "";
+        if (!ok) {
+            setAboutImgStatus("Нет ответа от uid 1000", Ui.ERROR);
+        } else if (out.contains("ABOUT_IMG_APPLIED")) {
+            setAboutImgStatus("Карточка «О телефоне» обновлена!", Ui.ACCENT);
+            toast("Фото установлено!");
+        } else if (out.contains("ABOUT_IMG_RESET")) {
+            setAboutImgStatus("Сброшено на стоковую картинку OriginOS", Ui.MUTED);
+            toast("Сброшено на сток");
+        } else if (out.contains("ABOUT_STR_APPLIED")) {
+            if (aboutStrStatus != null) {
+                aboutStrStatus.setText("Строки в «О телефоне» обновлены!");
+                aboutStrStatus.setTextColor(Ui.ACCENT);
+            }
+            toast("Строки применены!");
+        } else if (out.contains("ABOUT_STR_RESET")) {
+            if (aboutStrStatus != null) {
+                aboutStrStatus.setText("Строки сброшены на сток OriginOS");
+                aboutStrStatus.setTextColor(Ui.MUTED);
+            }
+            toast("Строки сброшены");
+        } else {
+            setAboutImgStatus("Выполнено: " + out.replace("\n", " "), Ui.TEXT);
+        }
+    }
+
     private void settingsThemeResult(boolean ok, Entry e) {
         stRun = false;
         hideStHint();
@@ -3149,10 +4181,705 @@ public class Main extends Activity {
         if (!ok) {
             stStatus("Нет ответа от uid 1000 — откройте режим игры и повторите", Ui.ERROR);
         } else if (out.contains("SETTINGS_APPLIED")) {
-            stStatus("Акцент применен к Настройкам! Настройки перезапущены.", Ui.ACCENT);
+            stStatus("Цвета OriginOS применены! Настройки перезапущены.", Ui.ACCENT);
             toast("Настройки перекрашены!");
+        } else if (out.contains("SETTINGS_RESET")) {
+            stStatus("Цвета Настроек сброшены на сток.", Ui.MUTED);
+            toast("Цвета сброшены");
         } else {
             stStatus("Команда выполнена — проверьте системные Настройки", Ui.TEXT);
+        }
+    }
+
+    private void ensureSettingsStringsIndexed() {
+        if (sSettingsStrCache != null || sSettingsStrIndexing) return;
+        sSettingsStrIndexing = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<SettingsStrEntry> list = new ArrayList<>();
+                String err = null;
+                try {
+                    android.content.res.Resources sRes =
+                            getPackageManager().getResourcesForApplication("com.android.settings");
+                    int probe = sRes.getIdentifier("vivo_origin_device_name_title", "string", "com.android.settings");
+                    if (probe == 0) probe = sRes.getIdentifier("settings_label", "string", "com.android.settings");
+                    if (probe == 0) probe = sRes.getIdentifier("bluetooth", "string", "com.android.settings");
+                    if (probe == 0) throw new IllegalStateException("нет доступа к ID строк Settings");
+                    int baseId = probe & 0xFFFF0000;
+                    int miss = 0;
+                    for (int idx = 0; idx < 0x10000; idx++) {
+                        int id = baseId | idx;
+                        try {
+                            String name = sRes.getResourceEntryName(id);
+                            String val = sRes.getString(id);
+                            if (name != null && val != null && !val.isEmpty()) {
+                                list.add(new SettingsStrEntry(name, val));
+                            }
+                            miss = 0;
+                        } catch (android.content.res.Resources.NotFoundException nf) {
+                            miss++;
+                            if (!list.isEmpty() && miss > 1200) break;
+                            if (list.isEmpty() && miss > 2500) break;
+                        } catch (Throwable ignored) {
+                            miss = 0;
+                        }
+                    }
+                } catch (Throwable t) {
+                    err = t.getMessage();
+                }
+                final String finalErr = err;
+                sSettingsStrIndexing = false;
+                if (finalErr == null && !list.isEmpty()) {
+                    sSettingsStrCache = list;
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (finalErr != null && customStrStatus != null) {
+                            customStrStatus.setText("Ошибка индексации Settings.apk: " + finalErr);
+                            customStrStatus.setTextColor(Ui.ERROR);
+                        } else {
+                            renderCustomStringsList();
+                        }
+                    }
+                });
+            }
+        }, "gct-str-index").start();
+    }
+
+    private void renderCustomStringsList() {
+        if (customStrListBox == null || customStrStatus == null) return;
+        customStrListBox.removeAllViews();
+        String qRaw = customStrSearchInput != null ? customStrSearchInput.getText().toString().trim() : "";
+        String q = qRaw.toLowerCase(java.util.Locale.ROOT);
+        lastStrQuery = qRaw;
+        java.util.Map<String, ?> activeAll = customStrPrefs().getAll();
+        List<SettingsStrEntry> cache = sSettingsStrCache;
+
+        if (q.isEmpty()) {
+            lastStrMatches = new ArrayList<>();
+            if (bulkReplaceBtn != null) bulkReplaceBtn.setVisibility(View.GONE);
+            customStrStatus.setTextColor(Ui.MUTED);
+            if (activeAll.isEmpty()) {
+                customStrStatus.setText(cache == null
+                        ? "Индексирую строки Настроек…"
+                        : "Индекс готов (" + cache.size() + " строк). Введите слово или ключ.");
+                customStrListBox.setVisibility(View.GONE);
+                return;
+            }
+            customStrStatus.setText("Активных замен: " + activeAll.size()
+                    + (cache != null ? " (поиск по " + cache.size() + " строкам)" : ""));
+            customStrListBox.setVisibility(View.VISIBLE);
+            for (java.util.Map.Entry<String, ?> en : activeAll.entrySet()) {
+                if (!(en.getValue() instanceof String)) continue;
+                String key = en.getKey();
+                String newVal = (String) en.getValue();
+                String stock = findStockByName(cache, key);
+                addCustomStringRow(key, stock != null ? stock : "", newVal, true);
+            }
+            return;
+        }
+
+        if (cache == null) {
+            lastStrMatches = new ArrayList<>();
+            if (bulkReplaceBtn != null) bulkReplaceBtn.setVisibility(View.GONE);
+            customStrStatus.setText("Индексирую строки Settings.apk…");
+            customStrStatus.setTextColor(Ui.MUTED);
+            customStrListBox.setVisibility(View.GONE);
+            ensureSettingsStringsIndexed();
+            return;
+        }
+
+        String[] tokens = q.split("\\s+");
+        List<SettingsStrEntry> exact = new ArrayList<>();
+        List<SettingsStrEntry> starts = new ArrayList<>();
+        List<SettingsStrEntry> phrase = new ArrayList<>();
+        List<SettingsStrEntry> rest = new ArrayList<>();
+        for (SettingsStrEntry e : cache) {
+            Object ovObj = activeAll.get(e.name);
+            String ovLower = (ovObj instanceof String)
+                    ? ((String) ovObj).toLowerCase(java.util.Locale.ROOT) : "";
+            boolean allOk = true;
+            for (String tok : tokens) {
+                if (tok.isEmpty()) continue;
+                if (!e.textLower.contains(tok) && !e.nameLower.contains(tok) && !ovLower.contains(tok)) {
+                    allOk = false;
+                    break;
+                }
+            }
+            if (!allOk) continue;
+            if (e.textLower.equals(q) || e.nameLower.equals(q)) {
+                exact.add(e);
+            } else if (e.textLower.startsWith(q) || e.nameLower.startsWith(q)) {
+                starts.add(e);
+            } else if (e.textLower.contains(q) || e.nameLower.contains(q) || ovLower.contains(q)) {
+                phrase.add(e);
+            } else {
+                rest.add(e);
+            }
+        }
+        java.util.Comparator<SettingsStrEntry> byLen = new java.util.Comparator<SettingsStrEntry>() {
+            @Override public int compare(SettingsStrEntry a, SettingsStrEntry b) {
+                return Integer.compare(a.text.length(), b.text.length());
+            }
+        };
+        java.util.Collections.sort(starts, byLen);
+        java.util.Collections.sort(phrase, byLen);
+        java.util.Collections.sort(rest, byLen);
+        List<SettingsStrEntry> merged = new ArrayList<>(exact.size() + starts.size() + phrase.size() + rest.size());
+        merged.addAll(exact);
+        merged.addAll(starts);
+        merged.addAll(phrase);
+        merged.addAll(rest);
+        lastStrMatches = merged;
+
+        int total = merged.size();
+        if (total == 0) {
+            if (bulkReplaceBtn != null) bulkReplaceBtn.setVisibility(View.GONE);
+            customStrStatus.setText("Ничего не найдено по «" + q + "»");
+            customStrStatus.setTextColor(Ui.MUTED);
+            customStrListBox.setVisibility(View.GONE);
+            return;
+        }
+        if (bulkReplaceBtn != null) bulkReplaceBtn.setVisibility(View.VISIBLE);
+        int shown = Math.min(total, 35);
+        customStrStatus.setText("Найдено: " + total + (total > shown ? " (показаны первые " + shown + ")" : ""));
+        customStrStatus.setTextColor(Ui.ACCENT);
+        customStrListBox.setVisibility(View.VISIBLE);
+        for (int i = 0; i < shown; i++) {
+            SettingsStrEntry e = merged.get(i);
+            Object ov = activeAll.get(e.name);
+            addCustomStringRow(e.name, e.text, (ov instanceof String) ? (String) ov : null, false);
+        }
+    }
+
+    private static String findStockByName(List<SettingsStrEntry> cache, String key) {
+        if (cache == null || key == null) return null;
+        for (SettingsStrEntry e : cache) {
+            if (key.equals(e.name)) return e.text;
+        }
+        return null;
+    }
+
+    private void addCustomStringRow(final String key, final String stockText, final String overrideText, boolean showRemove) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Ui.ripple(this, Ui.INPUT_BG, 8f, 0x22FFFFFF));
+        row.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+        rLp.topMargin = Ui.dp(this, 6);
+
+        LinearLayout textCol = Ui.col(this);
+        if (overrideText != null) {
+            TextView tvNew = Ui.text(this, overrideText, 13f, Ui.ACCENT);
+            tvNew.setMaxLines(2);
+            tvNew.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            textCol.addView(tvNew);
+            if (!stockText.isEmpty()) {
+                TextView tvOld = Ui.text(this, "Было: " + stockText, 11f, Ui.MUTED);
+                tvOld.setMaxLines(1);
+                tvOld.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                textCol.addView(tvOld);
+            }
+        } else {
+            TextView tvVal = Ui.text(this, stockText, 13f, Ui.TEXT);
+            tvVal.setMaxLines(2);
+            tvVal.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            textCol.addView(tvVal);
+        }
+        TextView tvKey = Ui.text(this, key, 10.5f, Ui.MUTED);
+        tvKey.setMaxLines(1);
+        tvKey.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textCol.addView(tvKey);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (showRemove || overrideText != null) {
+            ImageView delBtn = new ImageView(this);
+            delBtn.setImageDrawable(M3Icons.stop(Ui.MUTED, Ui.dp(this, 16)));
+            delBtn.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+            delBtn.setBackground(Ui.pillRipple(this, 0, 0x22FFFFFF));
+            delBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Ui.tap(v);
+                    customStrPrefs().edit().remove(key).apply();
+                    renderCustomStringsList();
+                    toast("Удалено из списка (нажмите «Применить замены» для сброса в Настройках)");
+                }
+            });
+            row.addView(delBtn);
+        }
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Ui.tap(v);
+                showEditSettingsStringDialog(key, stockText, overrideText);
+            }
+        });
+        customStrListBox.addView(row, rLp);
+    }
+
+    private void showEditSettingsStringDialog(final String key, final String stockText, final String overrideText) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 4));
+        box.addView(Ui.text(this, "Ключ: " + key, 11.5f, Ui.MUTED));
+        if (!stockText.isEmpty()) {
+            TextView cur = Ui.text(this, "В Settings.apk: " + stockText, 12f, Ui.TEXT);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, -2);
+            cLp.topMargin = Ui.dp(this, 4);
+            box.addView(cur, cLp);
+        }
+        final EditText et = new EditText(this);
+        et.setText(overrideText != null ? overrideText : stockText);
+        et.setSelectAllOnFocus(true);
+        et.setTextSize(14f);
+        et.setTextColor(Ui.TEXT);
+        et.setHint("Новый текст");
+        et.setHintTextColor(Ui.MUTED);
+        et.setBackground(Ui.shape(this, Ui.INPUT_BG, 8f, Ui.BORDER, 1f));
+        et.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(-1, -2);
+        eLp.topMargin = Ui.dp(this, 10);
+        box.addView(et, eLp);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Замена текста Настроек")
+                .setView(box)
+                .setPositiveButton("Применить", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String val = et.getText().toString().trim();
+                        if (val.isEmpty()) {
+                            toast("Пустая строка не поддерживается темой");
+                            return;
+                        }
+                        customStrPrefs().edit().putString(key, val).apply();
+                        renderCustomStringsList();
+                        runCustomStringsApply();
+                    }
+                })
+                .setNeutralButton("Сохранить", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String val = et.getText().toString().trim();
+                        if (val.isEmpty()) {
+                            customStrPrefs().edit().remove(key).apply();
+                        } else {
+                            customStrPrefs().edit().putString(key, val).apply();
+                        }
+                        renderCustomStringsList();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void runCustomStringsApply() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            if (customStrStatus != null) {
+                customStrStatus.setText("Ошибка упаковки: " + t.getMessage());
+                customStrStatus.setTextColor(Ui.ERROR);
+            }
+            return;
+        }
+        customStrRun = true;
+        if (customStrStatus != null) {
+            customStrStatus.setText("Применяю тексты к Настройкам…");
+            customStrStatus.setTextColor(Ui.PROMPT);
+        }
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "CUSTOM_STR_APPLIED");
+        if (!apply(cmd)) {
+            customStrRun = false;
+            hideStHint();
+            if (customStrStatus != null) {
+                customStrStatus.setText("Откройте режим игры (или запустите демон) и повторите");
+                customStrStatus.setTextColor(Ui.ERROR);
+            }
+        }
+    }
+
+    private void runCustomStringsReset() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        customStrPrefs().edit().clear().apply();
+        renderCustomStringsList();
+        String stagedZip;
+        try {
+            stagedZip = stageUnifiedSettingsThemeZip();
+        } catch (Throwable t) {
+            if (customStrStatus != null) {
+                customStrStatus.setText("Ошибка сброса: " + t.getMessage());
+                customStrStatus.setTextColor(Ui.ERROR);
+            }
+            return;
+        }
+        customStrRun = true;
+        if (customStrStatus != null) {
+            customStrStatus.setText("Сбрасываю кастомные тексты Настроек…");
+            customStrStatus.setTextColor(Ui.PROMPT);
+        }
+        showStHint();
+        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "CUSTOM_STR_RESET");
+        if (!apply(cmd)) {
+            customStrRun = false;
+            hideStHint();
+            if (customStrStatus != null) {
+                customStrStatus.setText("Откройте режим игры (или запустите демон) и повторите");
+                customStrStatus.setTextColor(Ui.ERROR);
+            }
+        }
+    }
+
+    private void customStringsResult(boolean ok, Entry e) {
+        customStrRun = false;
+        hideStHint();
+        String out = (ok && e != null && e.out != null) ? e.out : "";
+        if (!ok) {
+            if (customStrStatus != null) {
+                customStrStatus.setText("Нет ответа от uid 1000");
+                customStrStatus.setTextColor(Ui.ERROR);
+            }
+        } else if (out.contains("CUSTOM_STR_APPLIED")) {
+            if (customStrStatus != null) {
+                customStrStatus.setText("Тексты применены! Настройки перезапущены.");
+                customStrStatus.setTextColor(Ui.ACCENT);
+            }
+            toast("Тексты применены!");
+        } else if (out.contains("CUSTOM_STR_RESET")) {
+            if (customStrStatus != null) {
+                customStrStatus.setText("Кастомные тексты сброшены на сток.");
+                customStrStatus.setTextColor(Ui.MUTED);
+            }
+            toast("Тексты сброшены");
+        }
+    }
+
+    private void showBulkReplaceDialog() {
+        final List<SettingsStrEntry> cache = sSettingsStrCache;
+        if (cache == null || cache.isEmpty()) {
+            toast("Сначала дождитесь индексации строк");
+            return;
+        }
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 4));
+
+        box.addView(Ui.text(this, "Найти текст (X):", 11.5f, Ui.MUTED));
+        final EditText findEt = new EditText(this);
+        findEt.setText(lastStrQuery);
+        findEt.setHint("Например: Режим полета");
+        findEt.setHintTextColor(Ui.MUTED);
+        findEt.setTextSize(13.5f);
+        findEt.setTextColor(Ui.TEXT);
+        findEt.setSingleLine(true);
+        findEt.setBackground(Ui.shape(this, Ui.INPUT_BG, 8f, Ui.BORDER, 1f));
+        findEt.setPadding(Ui.dp(this, 10), Ui.dp(this, 7), Ui.dp(this, 10), Ui.dp(this, 7));
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
+        fLp.topMargin = Ui.dp(this, 4);
+        box.addView(findEt, fLp);
+
+        TextView repLbl = Ui.text(this, "Заменить на (Y):", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams rlLp = new LinearLayout.LayoutParams(-1, -2);
+        rlLp.topMargin = Ui.dp(this, 10);
+        box.addView(repLbl, rlLp);
+        final EditText repEt = new EditText(this);
+        repEt.setHint("Новый текст");
+        repEt.setHintTextColor(Ui.MUTED);
+        repEt.setTextSize(13.5f);
+        repEt.setTextColor(Ui.TEXT);
+        repEt.setBackground(Ui.shape(this, Ui.INPUT_BG, 8f, Ui.BORDER, 1f));
+        repEt.setPadding(Ui.dp(this, 10), Ui.dp(this, 7), Ui.dp(this, 10), Ui.dp(this, 7));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+        rLp.topMargin = Ui.dp(this, 4);
+        box.addView(repEt, rLp);
+
+        final MaterialSwitch exactSw = addThemeSwitchRow(box, "Только точные совпадения",
+                "Меняет только строки, которые целиком равны X", false, null);
+        final MaterialSwitch inlineSw = addThemeSwitchRow(box, "Заменять фразу внутри строки",
+                "Выкл. — перепишет всю найденную строку целиком на Y", true, null);
+
+        final TextView previewTv = Ui.text(this, "", 11.5f, Ui.ACCENT);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(-1, -2);
+        pLp.topMargin = Ui.dp(this, 10);
+        box.addView(previewTv, pLp);
+
+        final Runnable updatePreview = new Runnable() {
+            @Override public void run() {
+                String x = findEt.getText().toString().trim();
+                String y = repEt.getText().toString().trim();
+                if (x.isEmpty()) {
+                    previewTv.setText("Введите X для поиска");
+                    previewTv.setTextColor(Ui.MUTED);
+                    return;
+                }
+                List<java.util.AbstractMap.SimpleEntry<String, String>> plan =
+                        computeBulkReplace(cache, x, y, exactSw.isChecked(), inlineSw.isChecked());
+                if (plan.isEmpty()) {
+                    previewTv.setText("Совпадений не найдено");
+                    previewTv.setTextColor(Ui.MUTED);
+                } else {
+                    String sampleKey = plan.get(0).getKey();
+                    String sampleNew = plan.get(0).getValue();
+                    String sampleOld = findStockByName(cache, sampleKey);
+                    String msg = "Будет затронуто ключей: " + plan.size();
+                    if (!y.isEmpty() && sampleOld != null) {
+                        msg += "\nПример (" + sampleKey + "):\n" + sampleOld + " -> " + sampleNew;
+                    }
+                    previewTv.setText(msg);
+                    previewTv.setTextColor(Ui.ACCENT);
+                }
+            }
+        };
+        TextWatcher tw = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { updatePreview.run(); }
+        };
+        findEt.addTextChangedListener(tw);
+        repEt.addTextChangedListener(tw);
+        android.widget.CompoundButton.OnCheckedChangeListener cl = new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                Ui.tap(b);
+                updatePreview.run();
+            }
+        };
+        exactSw.setOnCheckedChangeListener(cl);
+        inlineSw.setOnCheckedChangeListener(cl);
+        updatePreview.run();
+
+        new AlertDialog.Builder(this)
+                .setTitle("Найти все X и заменить")
+                .setView(box)
+                .setPositiveButton("Применить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        applyBulkReplacePlan(cache, findEt.getText().toString().trim(),
+                                repEt.getText().toString().trim(), exactSw.isChecked(),
+                                inlineSw.isChecked(), true);
+                    }
+                })
+                .setNeutralButton("В список", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        applyBulkReplacePlan(cache, findEt.getText().toString().trim(),
+                                repEt.getText().toString().trim(), exactSw.isChecked(),
+                                inlineSw.isChecked(), false);
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private List<java.util.AbstractMap.SimpleEntry<String, String>> computeBulkReplace(
+            List<SettingsStrEntry> cache, String x, String y, boolean exactOnly, boolean inlineReplace) {
+        List<java.util.AbstractMap.SimpleEntry<String, String>> out = new ArrayList<>();
+        if (x.isEmpty()) return out;
+        String xLower = x.toLowerCase(java.util.Locale.ROOT);
+        Pattern pat = Pattern.compile(Pattern.quote(x), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        String repQuoted = Matcher.quoteReplacement(y);
+        java.util.Map<String, ?> active = customStrPrefs().getAll();
+        for (SettingsStrEntry e : cache) {
+            Object ov = active.get(e.name);
+            String cur = (ov instanceof String) ? (String) ov : e.text;
+            String curLower = cur.toLowerCase(java.util.Locale.ROOT);
+            boolean hit = exactOnly ? curLower.equals(xLower) : curLower.contains(xLower);
+            if (!hit) continue;
+            String nextVal = inlineReplace ? pat.matcher(cur).replaceAll(repQuoted).trim() : y;
+            if (!nextVal.isEmpty()) {
+                out.add(new java.util.AbstractMap.SimpleEntry<>(e.name, nextVal));
+            }
+        }
+        return out;
+    }
+
+    private void applyBulkReplacePlan(List<SettingsStrEntry> cache, String x, String y,
+                                      boolean exactOnly, boolean inlineReplace, boolean deployNow) {
+        if (x.isEmpty() || y.isEmpty()) {
+            toast("Заполните оба поля: X и Y");
+            return;
+        }
+        List<java.util.AbstractMap.SimpleEntry<String, String>> plan =
+                computeBulkReplace(cache, x, y, exactOnly, inlineReplace);
+        if (plan.isEmpty()) {
+            toast("Ничего не найдено для замены");
+            return;
+        }
+        SharedPreferences.Editor ed = customStrPrefs().edit();
+        for (java.util.AbstractMap.SimpleEntry<String, String> item : plan) {
+            ed.putString(item.getKey(), item.getValue());
+        }
+        ed.apply();
+        renderCustomStringsList();
+        toast("Подготовлено замен: " + plan.size());
+        if (deployNow) runCustomStringsApply();
+    }
+
+    private void exportSettingsPreset() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "gctune_settings_preset.json");
+        try {
+            startActivityForResult(intent, REQ_EXPORT_SETTINGS_PRESET);
+        } catch (Throwable t) {
+            toast("Проводник недоступен");
+        }
+    }
+
+    private void importSettingsPreset() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/*", "*/*"});
+        try {
+            startActivityForResult(Intent.createChooser(intent, "Файл пресета (.json)"), REQ_IMPORT_SETTINGS_PRESET);
+        } catch (Throwable t) {
+            toast("Проводник недоступен");
+        }
+    }
+
+    private void writeSettingsPresetToUri(Uri uri) {
+        try {
+            saveAboutStringsPrefs();
+            org.json.JSONObject root = new org.json.JSONObject();
+            root.put("format", "gctune_settings_preset_v1");
+            root.put("st_theme_active", prefs.getBoolean("st_theme_active", false));
+            root.put("st_color", String.format(java.util.Locale.US, "#%06X", stColor & 0xFFFFFF));
+            root.put("st_monet", stMonet);
+            root.put("st_tint_bg", stTintBg);
+            root.put("st_tint_text", stTintText);
+            root.put("about_str_device", prefs.getString("about_str_device", ""));
+            root.put("about_str_chip", prefs.getString("about_str_chip", ""));
+            root.put("about_str_display", prefs.getString("about_str_display", ""));
+            org.json.JSONObject customJson = new org.json.JSONObject();
+            for (java.util.Map.Entry<String, ?> en : customStrPrefs().getAll().entrySet()) {
+                if (en.getValue() instanceof String) {
+                    customJson.put(en.getKey(), en.getValue());
+                }
+            }
+            root.put("custom_strings", customJson);
+            byte[] data = root.toString(2).getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = cr.openOutputStream(uri)) {
+                if (os == null) throw new IOException("не удалось открыть файл для записи");
+                os.write(data);
+            }
+            String msg = "Экспортировано: цвет " + String.format("#%06X", stColor & 0xFFFFFF)
+                    + ", замен: " + customJson.length();
+            if (presetStatus != null) {
+                presetStatus.setText(msg);
+                presetStatus.setTextColor(Ui.ACCENT);
+            }
+            toast("Пресет сохранён!");
+        } catch (Throwable t) {
+            if (presetStatus != null) {
+                presetStatus.setText("Ошибка экспорта: " + t.getMessage());
+                presetStatus.setTextColor(Ui.ERROR);
+            }
+            toast("Ошибка экспорта: " + t.getMessage());
+        }
+    }
+
+    private void readSettingsPresetFromUri(Uri uri) {
+        try {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            try (InputStream is = cr.openInputStream(uri)) {
+                if (is == null) throw new IOException("не удалось прочитать файл");
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+            }
+            org.json.JSONObject root = new org.json.JSONObject(new String(baos.toByteArray(), StandardCharsets.UTF_8));
+            boolean themeActive = root.optBoolean("st_theme_active", true);
+            boolean monet = root.optBoolean("st_monet", stMonet);
+            boolean tintBg = root.optBoolean("st_tint_bg", stTintBg);
+            boolean tintText = root.optBoolean("st_tint_text", stTintText);
+            int color = stColor;
+            Object rawCol = root.opt("st_color");
+            if (rawCol instanceof Number) {
+                color = ((Number) rawCol).intValue() | 0xFF000000;
+            } else if (rawCol instanceof String) {
+                color = parseColor(((String) rawCol).trim());
+            }
+            String sDev = root.optString("about_str_device", "");
+            String sChip = root.optString("about_str_chip", "");
+            String sDisp = root.optString("about_str_display", "");
+
+            stMonet = monet;
+            stTintBg = tintBg;
+            stTintText = tintText;
+            prefs.edit()
+                    .putBoolean("st_theme_active", themeActive)
+                    .putBoolean("st_monet", monet)
+                    .putBoolean("st_tint_bg", tintBg)
+                    .putBoolean("st_tint_text", tintText)
+                    .putInt("st_color", color)
+                    .putString("about_str_device", sDev)
+                    .putString("about_str_chip", sChip)
+                    .putString("about_str_display", sDisp)
+                    .apply();
+
+            int loadedStrings = 0;
+            org.json.JSONObject customJson = root.optJSONObject("custom_strings");
+            if (customJson != null) {
+                SharedPreferences.Editor ed = customStrPrefs().edit().clear();
+                java.util.Iterator<String> it = customJson.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    String v = customJson.optString(k, "").trim();
+                    if (!k.isEmpty() && !v.isEmpty()) {
+                        ed.putString(k, v);
+                        loadedStrings++;
+                    }
+                }
+                ed.apply();
+            }
+
+            if (stMonetSwField != null) stMonetSwField.setChecked(monet);
+            if (stManualBox != null) stManualBox.setVisibility(monet ? View.GONE : View.VISIBLE);
+            if (stTintBgSwField != null) stTintBgSwField.setChecked(tintBg);
+            if (stTintTextSwField != null) stTintTextSwField.setChecked(tintText);
+            setSettingsThemeColor(color);
+            if (aboutStrDevInput != null) aboutStrDevInput.setText(sDev);
+            if (aboutStrChipInput != null) aboutStrChipInput.setText(sChip);
+            if (aboutStrDispInput != null) aboutStrDispInput.setText(sDisp);
+            renderCustomStringsList();
+
+            String msg = "Загружен пресет: цвет " + String.format("#%06X", color & 0xFFFFFF)
+                    + ", замен текста: " + loadedStrings;
+            if (presetStatus != null) {
+                presetStatus.setText(msg);
+                presetStatus.setTextColor(Ui.ACCENT);
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Пресет загружен")
+                    .setMessage(msg + "\n\nПрименить сейчас к Настройкам?")
+                    .setPositiveButton("Применить", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int which) {
+                            if (prefs.getBoolean("st_theme_active", false)) {
+                                runSettingsThemeApply();
+                            } else {
+                                runCustomStringsApply();
+                            }
+                        }
+                    })
+                    .setNegativeButton("Позже", null)
+                    .show();
+        } catch (Throwable t) {
+            if (presetStatus != null) {
+                presetStatus.setText("Ошибка импорта: " + t.getMessage());
+                presetStatus.setTextColor(Ui.ERROR);
+            }
+            toast("Ошибка импорта: " + t.getMessage());
         }
     }
 
@@ -3661,13 +5388,364 @@ public class Main extends Activity {
 
         root.addView(bridgeCard, new LinearLayout.LayoutParams(-1, -2));
 
+        // ---- system assistant switcher (any installed VoiceInteractionService)
+        LinearLayout assistCard = Ui.col(this);
+        assistCard.setBackground(Ui.shape(this, Ui.SURFACE, 24f, Ui.BORDER_SOFT, 1.2f));
+        assistCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        assistCard.addView(Ui.section(this, "Системный ассистент"));
+
+        miscAssistTarget = Ui.text(this, currentAssistantLabel(), 13f, Ui.TEXT);
+        LinearLayout.LayoutParams atLp = new LinearLayout.LayoutParams(-1, -2);
+        atLp.topMargin = Ui.dp(this, 8);
+        assistCard.addView(miscAssistTarget, atLp);
+
+        View pickAssistBtn = pillButton(M3Icons.folder(Ui.ACCENT, Ui.dp(this, 18)),
+                "Выбрать ассистента",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickSystemAssistant(); }
+                });
+        LinearLayout.LayoutParams paLp = new LinearLayout.LayoutParams(-1, -2);
+        paLp.topMargin = Ui.dp(this, 10);
+        assistCard.addView(pickAssistBtn, paLp);
+
+        LinearLayout navAssistRow = Ui.row(this);
+        navAssistRow.setGravity(Gravity.CENTER_VERTICAL);
+        navAssistRow.addView(Ui.label(this, "Зажатие полоски → ассистент (uid 1000)", 13.5f, Ui.TEXT),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        MaterialSwitch navAssistSw = new MaterialSwitch(this);
+        navAssistSw.setChecked(prefs.getBoolean("nav_assist_on", false));
+        tintSwitch(navAssistSw);
+        navAssistSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Ui.tap(b);
+                prefs.edit().putBoolean("nav_assist_on", on).apply();
+                toggleNavAssistDaemon(on);
+            }
+        });
+        navAssistRow.addView(navAssistSw);
+        LinearLayout.LayoutParams naLp = new LinearLayout.LayoutParams(-1, -2);
+        naLp.topMargin = Ui.dp(this, 12);
+        assistCard.addView(navAssistRow, naLp);
+
+        LinearLayout copilotRow = Ui.row(this);
+        copilotRow.setGravity(Gravity.CENTER_VERTICAL);
+        copilotRow.addView(Ui.label(this, "Отключить BlueLM Copilot на полоске", 13.5f, Ui.TEXT),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        MaterialSwitch copilotOffSw = new MaterialSwitch(this);
+        boolean copilotDisabled = false;
+        try {
+            copilotDisabled = Settings.Global.getInt(cr, "system_navigation_wake_up_switch", 1) == 0;
+        } catch (Throwable ignored) {}
+        copilotOffSw.setChecked(copilotDisabled);
+        tintSwitch(copilotOffSw);
+        copilotOffSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Ui.tap(b);
+                try {
+                    Settings.Global.putInt(cr, "system_navigation_wake_up_switch", on ? 0 : 1);
+                    if (miscAssistStatus != null) {
+                        miscAssistStatus.setText(on
+                                ? "BlueLM Copilot на полоске отключён"
+                                : "BlueLM Copilot на полоске включён");
+                        miscAssistStatus.setTextColor(Ui.ACCENT);
+                    }
+                } catch (Throwable t) {
+                    toast("Нет WRITE_SECURE_SETTINGS");
+                }
+            }
+        });
+        copilotRow.addView(copilotOffSw);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(-1, -2);
+        crLp.topMargin = Ui.dp(this, 12);
+        assistCard.addView(copilotRow, crLp);
+
+        miscAssistStatus = Ui.text(this, "", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(-1, -2);
+        asLp.topMargin = Ui.dp(this, 8);
+        assistCard.addView(miscAssistStatus, asLp);
+
+        LinearLayout.LayoutParams assistCardLp = new LinearLayout.LayoutParams(-1, -2);
+        assistCardLp.topMargin = Ui.dp(this, 14);
+        root.addView(assistCard, assistCardLp);
+
+        // ---- System behavior tweaks (Launcher / SystemUI / framework-res)
+        twLauncherRotate = prefs.getBoolean("tw_launcher_rotate", false);
+        twSbNotifUnlim = prefs.getBoolean("tw_sb_notif_unlim", false);
+        twNoUnplugWake = prefs.getBoolean("tw_no_unplug_wake", false);
+        twNoSafeVol = prefs.getBoolean("tw_no_safe_vol", false);
+        twHeadsUpSec = prefs.getInt("tw_heads_up_sec", 5);
+
+        LinearLayout tweaksCard = Ui.col(this);
+        tweaksCard.setBackground(Ui.shape(this, Ui.SURFACE, 24f, Ui.BORDER_SOFT, 1.2f));
+        tweaksCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        tweaksCard.addView(Ui.section(this, "Системные твики (uid 1000)"));
+
+        final MaterialSwitch twRotateSw = addThemeSwitchRow(tweaksCard,
+                "Поворот рабочего стола",
+                "Переопределяет allow_rotation в BBKLauncher2 и перезапускает рабочий стол",
+                twLauncherRotate,
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        Ui.tap(b);
+                        twLauncherRotate = checked;
+                        prefs.edit().putBoolean("tw_launcher_rotate", checked).apply();
+                    }
+                });
+        final MaterialSwitch twNotifSw = addThemeSwitchRow(tweaksCard,
+                "Без лимита иконок в статус-баре",
+                "Снимает лимит 5 иконок уведомлений в SystemUI (vivo_max_notif_static_icons = 99)",
+                twSbNotifUnlim,
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        Ui.tap(b);
+                        twSbNotifUnlim = checked;
+                        prefs.edit().putBoolean("tw_sb_notif_unlim", checked).apply();
+                    }
+                });
+        final MaterialSwitch twUnplugSw = addThemeSwitchRow(tweaksCard,
+                "Не включать экран при снятии зарядки",
+                "config_unplugTurnsOnScreen = false (подействует после перезагрузки)",
+                twNoUnplugWake,
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        Ui.tap(b);
+                        twNoUnplugWake = checked;
+                        prefs.edit().putBoolean("tw_no_unplug_wake", checked).apply();
+                    }
+                });
+        final MaterialSwitch twSafeVolSw = addThemeSwitchRow(tweaksCard,
+                "Убрать предупреждение громкости в наушниках",
+                "audio_safe_volume_state = 2 и config_safe_media_volume_enabled = false",
+                twNoSafeVol,
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        Ui.tap(b);
+                        twNoSafeVol = checked;
+                        prefs.edit().putBoolean("tw_no_safe_vol", checked).apply();
+                    }
+                });
+
+        twHeadsUpLabel = Ui.text(this,
+                "Время жизни всплывающих пушей: " + twHeadsUpSec + " сек" + (twHeadsUpSec == 5 ? " (сток)" : ""),
+                12.5f, Ui.TEXT);
+        LinearLayout.LayoutParams hulLp = new LinearLayout.LayoutParams(-1, -2);
+        hulLp.topMargin = Ui.dp(this, 14);
+        tweaksCard.addView(twHeadsUpLabel, hulLp);
+
+        final Slider twHeadsUpSlider = new Slider(this);
+        twHeadsUpSlider.setValueFrom(2f);
+        twHeadsUpSlider.setValueTo(30f);
+        twHeadsUpSlider.setStepSize(1f);
+        twHeadsUpSlider.setValue(Math.max(2, Math.min(30, twHeadsUpSec)));
+        android.content.res.ColorStateList accentCsl = android.content.res.ColorStateList.valueOf(Ui.ACCENT);
+        twHeadsUpSlider.setTrackActiveTintList(accentCsl);
+        twHeadsUpSlider.setTrackInactiveTintList(android.content.res.ColorStateList.valueOf(Ui.SURFACE_HIGH));
+        twHeadsUpSlider.setThumbTintList(accentCsl);
+        twHeadsUpSlider.addOnChangeListener(new Slider.OnChangeListener() {
+            @Override public void onValueChange(Slider slider, float value, boolean fromUser) {
+                if (!fromUser) return;
+                twHeadsUpSec = Math.round(value);
+                prefs.edit().putInt("tw_heads_up_sec", twHeadsUpSec).apply();
+                if (twHeadsUpLabel != null) {
+                    twHeadsUpLabel.setText("Время жизни всплывающих пушей: " + twHeadsUpSec + " сек"
+                            + (twHeadsUpSec == 5 ? " (сток)" : ""));
+                }
+            }
+        });
+        tweaksCard.addView(twHeadsUpSlider, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout twBtnRow = Ui.row(this);
+        View applyTwBtn = pillButton(M3Icons.play(Ui.ACCENT, Ui.dp(this, 18)),
+                "Применить твики",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { runSystemTweaksApply(); }
+                });
+        twBtnRow.addView(applyTwBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        View resetTwBtn = pillButton(M3Icons.stop(Ui.MUTED, Ui.dp(this, 18)),
+                "Сбросить",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        twLauncherRotate = false;
+                        twSbNotifUnlim = false;
+                        twNoUnplugWake = false;
+                        twNoSafeVol = false;
+                        twHeadsUpSec = 5;
+                        prefs.edit()
+                                .putBoolean("tw_launcher_rotate", false)
+                                .putBoolean("tw_sb_notif_unlim", false)
+                                .putBoolean("tw_no_unplug_wake", false)
+                                .putBoolean("tw_no_safe_vol", false)
+                                .putInt("tw_heads_up_sec", 5)
+                                .apply();
+                        twRotateSw.setChecked(false);
+                        twNotifSw.setChecked(false);
+                        twUnplugSw.setChecked(false);
+                        twSafeVolSw.setChecked(false);
+                        twHeadsUpSlider.setValue(5f);
+                        twHeadsUpLabel.setText("Время жизни всплывающих пушей: 5 сек (сток)");
+                        runSystemTweaksApply();
+                    }
+                });
+        LinearLayout.LayoutParams rtwLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        rtwLp.leftMargin = Ui.dp(this, 10);
+        twBtnRow.addView(resetTwBtn, rtwLp);
+        LinearLayout.LayoutParams twRowLp = new LinearLayout.LayoutParams(-1, -2);
+        twRowLp.topMargin = Ui.dp(this, 10);
+        tweaksCard.addView(twBtnRow, twRowLp);
+
+        sysTweaksStatus = Ui.text(this,
+                "Применяется через /data/bbkcore/theme/ (SystemUI, BBKLauncher2, android).",
+                11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams stsLp = new LinearLayout.LayoutParams(-1, -2);
+        stsLp.topMargin = Ui.dp(this, 8);
+        tweaksCard.addView(sysTweaksStatus, stsLp);
+
+        LinearLayout.LayoutParams tweaksCardLp = new LinearLayout.LayoutParams(-1, -2);
+        tweaksCardLp.topMargin = Ui.dp(this, 14);
+        root.addView(tweaksCard, tweaksCardLp);
+
         updateMiscStatus();
         return scroll;
+    }
+
+    private String currentAssistantLabel() {
+        String savedLabel = prefs.getString("nav_assist_label", null);
+        if (savedLabel != null && !savedLabel.isEmpty()) {
+            return "Выбран: " + savedLabel;
+        }
+        String comp = null;
+        try { comp = Settings.Secure.getString(cr, "assistant"); } catch (Throwable ignored) {}
+        if (comp == null || comp.isEmpty()) return "Выбран: Google / Gemini";
+        String pkg = comp.contains("/") ? comp.substring(0, comp.indexOf('/')) : comp;
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            CharSequence l = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+            return "Выбран: " + l + " (" + pkg + ")";
+        } catch (Throwable ignored) {
+            return "Выбран: " + pkg;
+        }
+    }
+
+    private void pickSystemAssistant() {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent q = new Intent(Intent.ACTION_ASSIST);
+            java.util.List<android.content.pm.ResolveInfo> list = pm.queryIntentActivities(q, 0);
+            if (list == null || list.isEmpty()) {
+                toast("Ассистенты не найдены");
+                return;
+            }
+            final java.util.List<String> labels = new java.util.ArrayList<>();
+            final java.util.List<String> pkgs = new java.util.ArrayList<>();
+            final java.util.List<String> targets = new java.util.ArrayList<>();
+            for (android.content.pm.ResolveInfo ri : list) {
+                if (ri.activityInfo == null) continue;
+                String pkg = ri.activityInfo.packageName;
+                String cls = ri.activityInfo.name;
+                CharSequence appName = pkg;
+                try { appName = pm.getApplicationLabel(ri.activityInfo.applicationInfo); } catch (Throwable ignored) {}
+                boolean isGoogle = "com.google.android.googlequicksearchbox".equals(pkg);
+                labels.add((isGoogle ? "Google / Gemini" : appName) + " — " + pkg);
+                pkgs.add(pkg);
+                // Google uses native KEYCODE_ASSIST overlay; all others launch their ACTION_ASSIST overlay directly.
+                targets.add(isGoogle ? "system" : (pkg + "/" + cls));
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Ассистент на полоске")
+                    .setItems(labels.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            applySystemAssistant(pkgs.get(which), targets.get(which), labels.get(which));
+                        }
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        } catch (Throwable t) {
+            toast("Ошибка: " + t.getMessage());
+        }
+    }
+
+    private void toggleNavAssistDaemon(boolean on) {
+        if (on) {
+            try {
+                Settings.Global.putInt(cr, "system_navigation_wake_up_switch", 0);
+            } catch (Throwable ignored) {}
+            java.io.File stage = new java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(
+                            android.os.Environment.DIRECTORY_DOWNLOADS), ".gct_nav.dex");
+            try (java.io.InputStream in = getAssets().open("nav_assist.dex");
+                 java.io.FileOutputStream fos = new java.io.FileOutputStream(stage)) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            } catch (Throwable t) {
+                if (miscAssistStatus != null) {
+                    miscAssistStatus.setText("Ошибка распаковки nav_assist.dex: " + t.getMessage());
+                    miscAssistStatus.setTextColor(Ui.ERROR);
+                }
+                return;
+            }
+            String cmd = "p=$(cat /data/bbkcore/theme/.gct_nav.pid 2>/dev/null); "
+                    + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; "
+                    + "rm -f /data/bbkcore/theme/nav_assist.dex "
+                    + "&& cp " + stage.getAbsolutePath() + " /data/bbkcore/theme/nav_assist.dex "
+                    + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
+                    + "&& touch /data/bbkcore/theme/.gct_nav.on "
+                    + "&& rm -f " + stage.getAbsolutePath() + "; "
+                    + "setsid app_process -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon "
+                    + "</dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
+                    + "sleep 0.8; cat /data/bbkcore/theme/.gct_nav.log 2>&1";
+            if (apply(cmd)) {
+                if (miscAssistStatus != null) {
+                    miscAssistStatus.setText("Запускаю нативный перехват полоски…");
+                    miscAssistStatus.setTextColor(Ui.ACCENT);
+                }
+            }
+        } else {
+            String cmd = "rm -f /data/bbkcore/theme/.gct_nav.on; "
+                    + "p=$(cat /data/bbkcore/theme/.gct_nav.pid 2>/dev/null); "
+                    + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; "
+                    + "rm -f /data/bbkcore/theme/.gct_nav.pid; echo NAV_OFF";
+            if (apply(cmd)) {
+                if (miscAssistStatus != null) {
+                    miscAssistStatus.setText("Перехват полоски отключён");
+                    miscAssistStatus.setTextColor(Ui.MUTED);
+                }
+            }
+        }
+    }
+
+    private void applySystemAssistant(String pkg, String target, String label) {
+        prefs.edit().putString("nav_assist_label", label).apply();
+        if (miscAssistTarget != null) miscAssistTarget.setText("Выбран: " + label);
+        if (miscAssistStatus != null) {
+            miscAssistStatus.setText("Назначаю " + pkg + "…");
+            miscAssistStatus.setTextColor(Ui.PROMPT);
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("printf %s '").append(target).append("' >/data/bbkcore/theme/.gct_nav.target 2>/dev/null; ");
+        if ("system".equals(target)) {
+            sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; ");
+            sb.append("cmd role add-role-holder --user 0 android.app.role.ASSISTANT ").append(pkg).append(" 2>&1; ");
+        }
+        sb.append("echo TARGET=$(cat /data/bbkcore/theme/.gct_nav.target 2>/dev/null)");
+        if (!apply(sb.toString())) {
+            if (miscAssistStatus != null) {
+                miscAssistStatus.setText("Не удалось записать цель (откройте Game Cube)");
+                miscAssistStatus.setTextColor(Ui.ERROR);
+            }
+        } else if (miscAssistStatus != null) {
+            miscAssistStatus.setText("На полоске теперь: " + label);
+            miscAssistStatus.setTextColor(Ui.ACCENT);
+        }
     }
 
     /** Toggle: sticky foreground service + watchdog alarm for GC Tune itself. */
     private void setKeepAlive(boolean on) {
         prefs.edit().putBoolean("keep_alive", on).apply();
+        AutoStartAccessibilityService.setEnabled(this, on);
         if (on) {
             KeepAliveReceiver.schedule(this,
                     System.currentTimeMillis() + KeepAliveReceiver.INTERVAL);
@@ -3972,6 +6050,130 @@ public class Main extends Activity {
         }
     }
 
+    private String stageSimpleXmlZip(String zipFileName, String xmlContent) throws IOException {
+        File dir = new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        dir.mkdirs();
+        File zipFile = new File(dir, zipFileName);
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
+            zos.putNextEntry(new ZipEntry("theme_values.xml"));
+            zos.write(xmlContent.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        return zipFile.getAbsolutePath();
+    }
+
+    private void runSystemTweaksApply() {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        if (twNoSafeVol) {
+            try {
+                Settings.Global.putInt(cr, "audio_safe_volume_state", 2);
+            } catch (Throwable ignored) {}
+            try {
+                Object am = getSystemService(AUDIO_SERVICE);
+                if (am != null) am.getClass().getMethod("disableSafeMediaVolume").invoke(am);
+            } catch (Throwable ignored) {}
+        }
+
+        StringBuilder cmd = new StringBuilder();
+        try {
+            // 1) BBKLauncher2
+            if (twLauncherRotate) {
+                String xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n"
+                        + "  <bool name=\"allow_rotation\">true</bool>\n</vivo_theme_values>\n";
+                String p = stageSimpleXmlZip("tweak_launcher.zip", xml);
+                cmd.append("rm -f /data/bbkcore/theme/com.bbk.launcher2 && cp '").append(p)
+                        .append("' /data/bbkcore/theme/com.bbk.launcher2 && chmod 644 /data/bbkcore/theme/com.bbk.launcher2 && rm -f '")
+                        .append(p).append("'; am force-stop com.bbk.launcher2 2>/dev/null; ");
+            } else {
+                cmd.append("if [ -f /data/bbkcore/theme/com.bbk.launcher2 ]; then rm -f /data/bbkcore/theme/com.bbk.launcher2; am force-stop com.bbk.launcher2 2>/dev/null; fi; ");
+            }
+
+            // 2) SystemUI
+            if (twSbNotifUnlim || twHeadsUpSec != 5) {
+                StringBuilder sXml = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n");
+                if (twSbNotifUnlim) {
+                    sXml.append("  <integer name=\"vivo_max_notif_static_icons\">99</integer>\n");
+                }
+                if (twHeadsUpSec != 5) {
+                    int ms = twHeadsUpSec * 1000;
+                    sXml.append("  <integer name=\"heads_up_notification_decay\">").append(ms).append("</integer>\n");
+                    sXml.append("  <integer name=\"auto_heads_up_notification_decay\">").append(ms).append("</integer>\n");
+                    sXml.append("  <integer name=\"sticky_heads_up_notification_time\">").append(Math.max(ms, 60000)).append("</integer>\n");
+                }
+                sXml.append("</vivo_theme_values>\n");
+                String p = stageSimpleXmlZip("tweak_systemui.zip", sXml.toString());
+                cmd.append("rm -f /data/bbkcore/theme/com.android.systemui && cp '").append(p)
+                        .append("' /data/bbkcore/theme/com.android.systemui && chmod 644 /data/bbkcore/theme/com.android.systemui && rm -f '")
+                        .append(p).append("'; killall com.android.systemui 2>/dev/null; ");
+            } else {
+                cmd.append("if [ -f /data/bbkcore/theme/com.android.systemui ]; then rm -f /data/bbkcore/theme/com.android.systemui; killall com.android.systemui 2>/dev/null; fi; ");
+            }
+
+            // 3) framework-res (android)
+            if (twNoUnplugWake || twNoSafeVol) {
+                StringBuilder aXml = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n");
+                if (twNoUnplugWake) {
+                    aXml.append("  <bool name=\"config_unplugTurnsOnScreen\">false</bool>\n");
+                }
+                if (twNoSafeVol) {
+                    aXml.append("  <bool name=\"config_safe_media_volume_enabled\">false</bool>\n");
+                    aXml.append("  <bool name=\"config_safe_sound_dosage_enabled\">false</bool>\n");
+                }
+                aXml.append("</vivo_theme_values>\n");
+                String p = stageSimpleXmlZip("tweak_android.zip", aXml.toString());
+                cmd.append("rm -f /data/bbkcore/theme/android && cp '").append(p)
+                        .append("' /data/bbkcore/theme/android && chmod 644 /data/bbkcore/theme/android && rm -f '")
+                        .append(p).append("'; ");
+            } else {
+                cmd.append("rm -f /data/bbkcore/theme/android; ");
+            }
+            cmd.append("echo SYS_TWEAKS_OK;");
+        } catch (Throwable t) {
+            if (sysTweaksStatus != null) {
+                sysTweaksStatus.setText("Ошибка подготовки твиков: " + t.getMessage());
+                sysTweaksStatus.setTextColor(Ui.ERROR);
+            }
+            return;
+        }
+
+        sysTweaksRun = true;
+        if (sysTweaksStatus != null) {
+            sysTweaksStatus.setText("Применяю системные твики…");
+            sysTweaksStatus.setTextColor(Ui.PROMPT);
+        }
+        if (!apply(cmd.toString())) {
+            sysTweaksRun = false;
+            if (sysTweaksStatus != null) {
+                sysTweaksStatus.setText("Откройте режим игры (или запустите демон) и повторите");
+                sysTweaksStatus.setTextColor(Ui.ERROR);
+            }
+        }
+    }
+
+    private void sysTweaksResult(boolean ok, Entry e) {
+        sysTweaksRun = false;
+        if (sysTweaksStatus == null) return;
+        String out = (ok && e != null && e.out != null) ? e.out : "";
+        if (!ok) {
+            sysTweaksStatus.setText("Нет ответа от uid 1000");
+            sysTweaksStatus.setTextColor(Ui.ERROR);
+        } else if (out.contains("SYS_TWEAKS_OK")) {
+            String note = (twNoUnplugWake || twNoSafeVol)
+                    ? "Твики применены! Для флагов зарядки перезагрузите телефон."
+                    : "Твики применены!";
+            sysTweaksStatus.setText(note);
+            sysTweaksStatus.setTextColor(Ui.ACCENT);
+            toast("Системные твики применены!");
+        } else {
+            sysTweaksStatus.setText("Выполнено: " + out.replace("\n", " "));
+            sysTweaksStatus.setTextColor(Ui.TEXT);
+        }
+    }
+
     private void updateMiscStatus() {
         boolean keep = prefs.getBoolean("keep_alive", false);
         boolean br = prefs.getBoolean("adb_bridge", true);
@@ -4035,7 +6237,7 @@ public class Main extends Activity {
         if (busy) return bridgeErr("busy", "канал занят — дождитесь текущей команды", 0);
         boolean game = isGame();
         boolean req = prefs.getBoolean("require_game", true);
-        if (req && !game) {
+        if (req && !game && !ChannelService.wakeSocket()) {
             String msg = "нет статуса игры — добавьте GC Tune в список игр "
                     + "(Ультраигровой режим → Поддерживаемые игры)";
             writeAdbMirror(0, "ERROR", "-", msg);
@@ -4271,6 +6473,18 @@ public class Main extends Activity {
                 && data != null && data.getData() != null) {
             stageFontFile(data.getData());
         }
+        if (requestCode == REQ_PICK_ABOUT_IMG && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            stageAboutPhoto(data.getData());
+        }
+        if (requestCode == REQ_EXPORT_SETTINGS_PRESET && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            writeSettingsPresetToUri(data.getData());
+        }
+        if (requestCode == REQ_IMPORT_SETTINGS_PRESET && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            readSettingsPresetFromUri(data.getData());
+        }
     }
 
     private void importFromFile(Uri uri) {
@@ -4336,7 +6550,7 @@ public class Main extends Activity {
 
         boolean game = isGame();
         boolean req = prefs.getBoolean("require_game", true);
-        if (req && !game) {
+        if (req && !game && !ChannelService.wakeSocket()) {
             logStatus("GC Tune не в списке игр Game Cube");
             toast("Добавьте GC Tune: Ультраигровой режим → Поддерживаемые игры → Другое");
             refreshStatus();
@@ -4420,6 +6634,16 @@ public class Main extends Activity {
             hideFontHint();
             fontStatus("Отменено", Ui.MUTED);
         }
+        if (stRun) {
+            stRun = false;
+            hideStHint();
+            stStatus("Отменено", Ui.MUTED);
+        }
+        if (aboutImgRun) {
+            aboutImgRun = false;
+            hideStHint();
+            setAboutImgStatus("Отменено", Ui.MUTED);
+        }
         setWinTitle(BENIGN_TITLE);
         renderLog();
         refreshStatus();
@@ -4446,7 +6670,10 @@ public class Main extends Activity {
         if (iconsRun) iconsResult(ok, e);
         if (fontThemeRun) fontResult(ok, e);
         if (stRun) settingsThemeResult(ok, e);
+        if (aboutImgRun) aboutPhotoResult(ok, e);
+        if (customStrRun) customStringsResult(ok, e);
         if (miscRun) miscResult(ok, e);
+        if (sysTweaksRun) sysTweaksResult(ok, e);
         resolveBridge(ok, e, "нет ответа от uid 1000");
         if (!ok) toast("Нет ответа — откройте шторку Game Cube");
         refreshStatus();

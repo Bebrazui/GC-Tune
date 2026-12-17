@@ -478,11 +478,12 @@ final class IconsTinter {
         fgScale = Math.max(15, Math.min(150, fgScale));
         radiusPct = clamp(radiusPct);
 
-        // Standard target icon dimension is 192px at 100%.
+        // Canvas is fixed at standard 620x620.
+        // iconScale defaults to 100%. At 100%, shapeDimension fills SIZE (620px).
+        // If scaled > 100%, canvas expands accordingly.
         float scaleFactor = iconScale / 100.0f;
-        // Allows icons to become truly large when scaleFactor > 1.0f
-        int shapeDimension = Math.round((SIZE - 4) * scaleFactor);
-        int canvasSize = Math.max(SIZE, shapeDimension + 4);
+        int shapeDimension = Math.round(SIZE * scaleFactor);
+        int canvasSize = Math.max(SIZE, shapeDimension);
         float offset = (canvasSize - shapeDimension) / 2.0f;
 
         // The background shape fills the shape dimension centered in canvasSize
@@ -490,16 +491,16 @@ final class IconsTinter {
         Path shapePath = buildShapePath(shapeType, iconBounds, radiusPct);
 
         // Prominent glyph scale: 72-76% for rounded/square, 68% for expressive shapes
-        // so the icon logo is clearly visible, large and sharp without overflowing
-        float autoFgRatio = (shapeType == SHAPE_M3_SQUARE || shapeType == SHAPE_ROUNDED) ? 0.74f : 0.68f;
-        float glyphTarget = shapeDimension * autoFgRatio;
+        // Multiplied by user fgScale adjustment (default 100%)
+        float baseFgRatio = (shapeType == SHAPE_M3_SQUARE || shapeType == SHAPE_ROUNDED) ? 0.74f : 0.68f;
+        float glyphTarget = shapeDimension * baseFgRatio * (fgScale / 100.0f);
 
         // Effective background color for the shape:
-        // If bgEnabled is true, use the custom bgColor chosen by the user.
-        // Otherwise, derive a sleek, dark harmonized container from the icon's own color (tint),
-        // NEVER pure white or unrelated Monet colors!
+        // If bgEnabled is true, use custom bgColor.
+        // Otherwise, derive a sleek, dark harmonized container from the icon's tint.
         int effectiveBgColor = bgEnabled ? bgColor : getToneBgColor(tint);
 
+        // Extract glyph layer (or foreground from adaptive icon)
         Drawable fgSource = icon;
         if (icon instanceof AdaptiveIconDrawable) {
             try {

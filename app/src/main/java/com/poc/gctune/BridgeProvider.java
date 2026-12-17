@@ -1,12 +1,24 @@
 package com.poc.gctune;
 
+import android.content.BroadcastReceiver;
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * ADB bridge: an exported ContentProvider driven ONLY from adb shell
@@ -40,6 +52,7 @@ public class BridgeProvider extends ContentProvider {
 
     public static final String AUTHORITY = "com.poc.gctune.bridge";
     public static final String OUT_KEY = "gc_tune_adb_out";
+    public static final String PERMISSION_API = "com.poc.gctune.permission.UID1000_API";
 
     /** Implemented by Main while its UI is alive. */
     public interface Bridge {
@@ -57,10 +70,14 @@ public class BridgeProvider extends ContentProvider {
         return true;
     }
 
-    /** Only adb (shell uid 2000) and root (uid 0) may talk to the bridge. */
-    private static boolean callerAllowed() {
+    /** Allows adb shell (2000), root (0), or apps granted com.poc.gctune.permission.UID1000_API. */
+    private boolean callerAllowed() {
         int uid = Binder.getCallingUid();
-        return uid == 0 || uid == 2000;
+        if (uid == 0 || uid == 2000) return true;
+        Context ctx = getContext();
+        return ctx != null
+                && ctx.checkCallingPermission(PERMISSION_API)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     @Override
@@ -68,8 +85,8 @@ public class BridgeProvider extends ContentProvider {
         Bundle out = new Bundle();
         if (!callerAllowed()) {
             out.putString("status", "denied");
-            out.putString("msg", "только shell/root (uid 2000/0), вызов с uid "
-                    + Binder.getCallingUid() + " отклонён");
+            out.putString("msg", "нет разрешения " + PERMISSION_API
+                    + " (uid " + Binder.getCallingUid() + " отклонён)");
             Log.w(TAG, "bridge denied uid=" + Binder.getCallingUid());
             return out;
         }
@@ -82,18 +99,20 @@ public class BridgeProvider extends ContentProvider {
 
         Bridge b = bridgeImpl;
         if (b == null) {
-            // Provider instantiation already brought the process up: try to
-            // show the UI so the next call can work (background starts may be
-            // blocked by the OS - then the caller just gets app_closed).
-            try {
-                if (getContext() != null) {
-                    android.content.Intent i = new android.content.Intent(getContext(), Main.class);
-                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                    getContext().startActivity(i);
-                }
-            } catch (Throwable ignored) {}
-            out.putString("status", "app_closed");
-            out.putString("msg", "GC Tune не запущен — откройте приложение и повторите");
+            if ("status".equals(method)) {
+                out.putString("status", "ok");
+                out.putBoolean("main_alive", false);
+                out.putBoolean("daemon_alive", ChannelService.wakeSocket());
+                return out;
+            }
+            if ("exec".equals(method)) {
+                int wait = extras != null ? extras.getInt("wait", 8) : 8;
+                if (wait < 0) wait = 0;
+                if (wait > 20) wait = 20;
+                return execHeadless(getContext(), arg, wait);
+            }
+            out.putString("status", "unknown_method");
+            out.putString("msg", "методы: exec, status, ping");
             return out;
         }
 
@@ -125,6 +144,111 @@ public class BridgeProvider extends ContentProvider {
         out.putString("status", "unknown_method");
         out.putString("msg", "методы: exec, status, ping");
         return out;
+    }
+
+    private static final Pattern RC_PAT = Pattern.compile("__RC__(-?\\d+)\\s*$");
+
+    /** Runs a command via the uid1000 wake socket without requiring Main Activity. */
+    private Bundle execHeadless(Context ctx, String arg, int waitSec) {
+        Bundle out = new Bundle();
+        if (ctx == null) {
+            out.putString("status", "error");
+            out.putString("msg", "no context");
+            return out;
+        }
+        String c = arg == null ? "" : arg.trim();
+        if (c.isEmpty()) {
+            out.putString("status", "error");
+            out.putString("msg", "empty command");
+            return out;
+        }
+        if (!c.endsWith(";") && !c.endsWith("&")) c = c + ";";
+
+        final int ack = (int) (System.currentTimeMillis() & 0x3fffffff) + 100000;
+        String body = "b=$({ " + c
+                + " echo __RC__$?; } 2>&1 | base64 -w 0 | head -c 8000);"
+                + "b=${b:-Cg==};"
+                + "am broadcast -a com.poc.gctune.ACK --ei n " + ack
+                + " --es o $b >/dev/null 2>&1";
+
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicReference<String> b64Out = new AtomicReference<>(null);
+        BroadcastReceiver rx = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c2, Intent i) {
+                if (i.getIntExtra("n", 0) == ack) {
+                    b64Out.set(i.getStringExtra("o"));
+                    latch.countDown();
+                }
+            }
+        };
+
+        boolean registered = false;
+        try {
+            if (waitSec > 0) {
+                ctx.registerReceiver(rx, new IntentFilter("com.poc.gctune.ACK"), 2);
+                registered = true;
+            }
+            Settings.Secure.putString(ctx.getContentResolver(), "gc_tune_cmd", body);
+            if (!ChannelService.wakeSocket()) {
+                try {
+                    Intent i = new Intent(ctx, Main.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                } catch (Throwable ignored) {}
+                out.putString("status", "daemon_down");
+                out.putString("msg", "демон uid 1000 не запущен — откройте GC Tune и шторку Game Cube");
+                return out;
+            }
+            if (waitSec == 0) {
+                out.putString("status", "ok");
+                out.putInt("ack", ack);
+                out.putBoolean("headless", true);
+                return out;
+            }
+            boolean got = latch.await(waitSec, TimeUnit.SECONDS);
+            if (!got) {
+                return pendingOut(arg);
+            }
+            String rawB64 = b64Out.get();
+            String decoded = "";
+            if (rawB64 != null) {
+                try {
+                    decoded = new String(Base64.decode(rawB64, Base64.DEFAULT), "UTF-8");
+                } catch (Throwable ignored) {
+                    decoded = rawB64;
+                }
+            }
+            int rc = 0;
+            Matcher m = RC_PAT.matcher(decoded);
+            if (m.find()) {
+                try { rc = Integer.parseInt(m.group(1)); } catch (Throwable ignored) {}
+                decoded = decoded.substring(0, m.start()).trim();
+            }
+            try {
+                String cleanB64 = Base64.encodeToString(decoded.getBytes("UTF-8"), Base64.NO_WRAP);
+                Settings.Secure.putString(ctx.getContentResolver(), OUT_KEY, ack + "|OK|" + rc + "|" + cleanB64);
+            } catch (Throwable ignored) {}
+            out.putString("status", "ok");
+            out.putInt("ack", ack);
+            out.putInt("rc", rc);
+            out.putString("out", decoded);
+            out.putBoolean("headless", true);
+            return out;
+        } catch (SecurityException se) {
+            out.putString("status", "error");
+            out.putString("msg", "нет WRITE_SECURE_SETTINGS");
+            return out;
+        } catch (Throwable t) {
+            Log.e(TAG, "headless exec failed: " + t);
+            out.putString("status", "error");
+            out.putString("msg", String.valueOf(t));
+            return out;
+        } finally {
+            if (registered) {
+                try { ctx.unregisterReceiver(rx); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private Bundle pendingOut(String cmd) {

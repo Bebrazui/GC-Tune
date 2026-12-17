@@ -124,8 +124,11 @@ public class Main extends Activity {
             // self-PID trickery fails. Lock file is the only reliable way:
             // if the recorded PID is still alive, the daemon exists.
             + "[ -f $P ]&&{ o=$(cat $P 2>/dev/null);"
-            + "[ -n \"$o\" ]&&[ -d /proc/$o ]&&ex=1; };"
+            + "[ -n \"$o\" ]&&grep -q gctw /proc/$o/cmdline 2>/dev/null&&ex=1; };"
             + "if [ $ex = 1 ];then :;else setsid sh -c 'W=gctw;P=/data/bbkcore/theme/.gctw.pid;"
+            + "trap : HUP PIPE;"
+            // Escape GameCube's per-process cgroup so killProcessGroup/freezer won't kill us.
+            + "echo $$ >/sys/fs/cgroup/system/uid_1000/cgroup.procs 2>/dev/null;"
             // Daemon owns the lock: write our own real PID ($$ is correct here -
             // this shell IS the daemon main loop) before entering the loop.
             + "echo $$ >$P 2>/dev/null;"

@@ -8,7 +8,7 @@ Push-Location $src
 Remove-Item -Recurse -Force classes -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force classes | Out-Null
 
-$srcFiles = @(Get-ChildItem -Path $src -Filter *.java | ForEach-Object { $_.Name })
+$srcFiles = @(Get-ChildItem -Path $src -Filter *.java | Where-Object { $_.Name -notlike '*_old.java' } | ForEach-Object { $_.Name })
 Write-Output ("compiling: " + ($srcFiles -join ', '))
 & "$jdk\javac.exe" -source 1.8 -target 1.8 -nowarn -encoding UTF-8 -bootclasspath $androidJar -cp $androidJar -d classes $srcFiles
 if ($LASTEXITCODE -ne 0) { throw "javac failed ($LASTEXITCODE)" }

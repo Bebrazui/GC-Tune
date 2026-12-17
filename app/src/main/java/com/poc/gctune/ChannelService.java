@@ -43,8 +43,38 @@ public class ChannelService extends Service {
     private static final String ACK_KEY = "gc_tune_ack";
     private static final String CH = "gctune_run";
     private static final int NOTIF_ID = 101;
+    public static final int WAKE_PORT = 19998;
     /** Retry delays after the first wake: 5 s, then +15 s, then +45 s. */
     private static final long[] RETRY_MS = {5000L, 15000L, 45000L};
+
+    /** Pings the local uid1000 daemon wake socket. Safe to call from any thread (incl. UI). */
+    public static boolean wakeSocket() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            final boolean[] ok = {false};
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    ok[0] = wakeSocketSync();
+                }
+            }, "gctune-ping");
+            t.start();
+            try { t.join(900); } catch (InterruptedException ignored) {}
+            return ok[0];
+        }
+        return wakeSocketSync();
+    }
+
+    private static boolean wakeSocketSync() {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", WAKE_PORT), 800);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            try { s.close(); } catch (Throwable ignored) {}
+        }
+    }
 
     /** Payload SurfaceControl; released on ACK, timeout, cancel or destroy. */
     private static SurfaceControl payloadLayer;
@@ -98,7 +128,16 @@ public class ChannelService extends Service {
         @Override
         public void run() {
             if (!running || !daemon) return;
-            Log.i("GCTune", "WAKE " + curAck);
+            final int ackSnapshot = curAck;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!wakeSocket()) {
+                        // Fallback for legacy logcat-based daemon before respawn.
+                        Log.i("GCTune", "WAKE " + ackSnapshot);
+                    }
+                }
+            }, "gctune-wake").start();
             if (retries < RETRY_MS.length) {
                 long at = System.currentTimeMillis() + RETRY_MS[retries];
                 retries++;

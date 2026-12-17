@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="perm_uid1000_label">GC Tune uid 1000 API</string>
+    <string name="perm_uid1000_desc">Позволяет приложению выполнять команды через uid 1000 мост GC Tune.</string>
+    <string name="a11y_autostart_desc">Используется только для автозапуска и удержания GC Tune в фоне. Экран не читает.</string>
+</resources>
