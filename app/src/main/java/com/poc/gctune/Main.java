@@ -333,6 +333,7 @@ public class Main extends Activity {
     private boolean aboutImgStagedReady = false;
     private boolean aboutImgStaging = false;
     private boolean aboutImgRun = false;
+    private EditText aboutDevNameValueInput;
     private EditText aboutStrDevInput;
     private EditText aboutStrChipInput;
     private EditText aboutStrDispInput;
@@ -3175,6 +3176,15 @@ public class Main extends Activity {
         strDescLp.topMargin = Ui.dp(this, 4);
         strCard.addView(strDesc, strDescLp);
 
+        String curDevName = "";
+        try {
+            curDevName = Settings.Global.getString(cr, "vivo_user_define_device_name");
+            if (curDevName == null || curDevName.isEmpty()) {
+                curDevName = Settings.Global.getString(cr, "device_name");
+            }
+        } catch (Throwable ignored) {}
+        aboutDevNameValueInput = addAboutStrField(strCard, "Название устройства",
+                curDevName != null ? curDevName : "");
         aboutStrDevInput = addAboutStrField(strCard, "Заголовок имени устройства",
                 prefs.getString("about_str_device", ""));
         aboutStrChipInput = addAboutStrField(strCard, "Заголовок строки «Процессор»",
@@ -3842,6 +3852,15 @@ public class Main extends Activity {
             return;
         }
         saveAboutStringsPrefs();
+        if (aboutDevNameValueInput != null) {
+            String devName = aboutDevNameValueInput.getText().toString().trim();
+            if (!devName.isEmpty()) {
+                try {
+                    Settings.Global.putString(cr, "device_name", devName);
+                    Settings.Global.putString(cr, "vivo_user_define_device_name", devName);
+                } catch (Throwable ignored) {}
+            }
+        }
         String stagedZip;
         try {
             stagedZip = stageUnifiedSettingsThemeZip();
