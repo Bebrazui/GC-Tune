@@ -238,8 +238,6 @@ public class Main extends Activity {
     private String miscAction = "harden";
 
     // --------------------------------------------------------- system tweaks
-    private boolean twLauncherRotate = false;
-    private boolean twSbNotifUnlim = false;
     private boolean twNoUnplugWake = false;
     private boolean twNoSafeVol = false;
     private int twHeadsUpSec = 5;
@@ -5470,9 +5468,7 @@ public class Main extends Activity {
         assistCardLp.topMargin = Ui.dp(this, 14);
         root.addView(assistCard, assistCardLp);
 
-        // ---- System behavior tweaks (Launcher / SystemUI / framework-res)
-        twLauncherRotate = prefs.getBoolean("tw_launcher_rotate", false);
-        twSbNotifUnlim = prefs.getBoolean("tw_sb_notif_unlim", false);
+        // ---- System behavior tweaks (SystemUI / framework-res)
         twNoUnplugWake = prefs.getBoolean("tw_no_unplug_wake", false);
         twNoSafeVol = prefs.getBoolean("tw_no_safe_vol", false);
         twHeadsUpSec = prefs.getInt("tw_heads_up_sec", 5);
@@ -5482,26 +5478,15 @@ public class Main extends Activity {
         tweaksCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
         tweaksCard.addView(Ui.section(this, "Системные твики (uid 1000)"));
 
-        final MaterialSwitch twRotateSw = addThemeSwitchRow(tweaksCard,
-                "Поворот рабочего стола",
-                "Переопределяет allow_rotation в BBKLauncher2 и перезапускает рабочий стол",
-                twLauncherRotate,
+        final MaterialSwitch twSafeVolSw = addThemeSwitchRow(tweaksCard,
+                "Убрать предупреждение громкости в наушниках",
+                "audio_safe_volume_state = 2 и config_safe_media_volume_enabled = false",
+                twNoSafeVol,
                 new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
                         Ui.tap(b);
-                        twLauncherRotate = checked;
-                        prefs.edit().putBoolean("tw_launcher_rotate", checked).apply();
-                    }
-                });
-        final MaterialSwitch twNotifSw = addThemeSwitchRow(tweaksCard,
-                "Без лимита иконок в статус-баре",
-                "Снимает лимит 5 иконок уведомлений в SystemUI (vivo_max_notif_static_icons = 99)",
-                twSbNotifUnlim,
-                new android.widget.CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                        Ui.tap(b);
-                        twSbNotifUnlim = checked;
-                        prefs.edit().putBoolean("tw_sb_notif_unlim", checked).apply();
+                        twNoSafeVol = checked;
+                        prefs.edit().putBoolean("tw_no_safe_vol", checked).apply();
                     }
                 });
         final MaterialSwitch twUnplugSw = addThemeSwitchRow(tweaksCard,
@@ -5513,17 +5498,6 @@ public class Main extends Activity {
                         Ui.tap(b);
                         twNoUnplugWake = checked;
                         prefs.edit().putBoolean("tw_no_unplug_wake", checked).apply();
-                    }
-                });
-        final MaterialSwitch twSafeVolSw = addThemeSwitchRow(tweaksCard,
-                "Убрать предупреждение громкости в наушниках",
-                "audio_safe_volume_state = 2 и config_safe_media_volume_enabled = false",
-                twNoSafeVol,
-                new android.widget.CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                        Ui.tap(b);
-                        twNoSafeVol = checked;
-                        prefs.edit().putBoolean("tw_no_safe_vol", checked).apply();
                     }
                 });
 
@@ -5567,20 +5541,14 @@ public class Main extends Activity {
                 "Сбросить",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        twLauncherRotate = false;
-                        twSbNotifUnlim = false;
                         twNoUnplugWake = false;
                         twNoSafeVol = false;
                         twHeadsUpSec = 5;
                         prefs.edit()
-                                .putBoolean("tw_launcher_rotate", false)
-                                .putBoolean("tw_sb_notif_unlim", false)
                                 .putBoolean("tw_no_unplug_wake", false)
                                 .putBoolean("tw_no_safe_vol", false)
                                 .putInt("tw_heads_up_sec", 5)
                                 .apply();
-                        twRotateSw.setChecked(false);
-                        twNotifSw.setChecked(false);
                         twUnplugSw.setChecked(false);
                         twSafeVolSw.setChecked(false);
                         twHeadsUpSlider.setValue(5f);
@@ -5596,7 +5564,7 @@ public class Main extends Activity {
         tweaksCard.addView(twBtnRow, twRowLp);
 
         sysTweaksStatus = Ui.text(this,
-                "Применяется через /data/bbkcore/theme/ (SystemUI, BBKLauncher2, android).",
+                "Применяется через /data/bbkcore/theme/ (SystemUI, android) и am crash com.android.systemui.",
                 11.5f, Ui.MUTED);
         LinearLayout.LayoutParams stsLp = new LinearLayout.LayoutParams(-1, -2);
         stsLp.topMargin = Ui.dp(this, 8);
@@ -6080,40 +6048,26 @@ public class Main extends Activity {
 
         StringBuilder cmd = new StringBuilder();
         try {
-            // 1) BBKLauncher2
-            if (twLauncherRotate) {
-                String xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n"
-                        + "  <bool name=\"allow_rotation\">true</bool>\n</vivo_theme_values>\n";
-                String p = stageSimpleXmlZip("tweak_launcher.zip", xml);
-                cmd.append("rm -f /data/bbkcore/theme/com.bbk.launcher2 && cp '").append(p)
-                        .append("' /data/bbkcore/theme/com.bbk.launcher2 && chmod 644 /data/bbkcore/theme/com.bbk.launcher2 && rm -f '")
-                        .append(p).append("'; am force-stop com.bbk.launcher2 2>/dev/null; ");
-            } else {
-                cmd.append("if [ -f /data/bbkcore/theme/com.bbk.launcher2 ]; then rm -f /data/bbkcore/theme/com.bbk.launcher2; am force-stop com.bbk.launcher2 2>/dev/null; fi; ");
-            }
+            // Remove legacy launcher tweak if present from earlier build
+            cmd.append("rm -f /data/bbkcore/theme/com.bbk.launcher2; ");
 
-            // 2) SystemUI
-            if (twSbNotifUnlim || twHeadsUpSec != 5) {
-                StringBuilder sXml = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n");
-                if (twSbNotifUnlim) {
-                    sXml.append("  <integer name=\"vivo_max_notif_static_icons\">99</integer>\n");
-                }
-                if (twHeadsUpSec != 5) {
-                    int ms = twHeadsUpSec * 1000;
-                    sXml.append("  <integer name=\"heads_up_notification_decay\">").append(ms).append("</integer>\n");
-                    sXml.append("  <integer name=\"auto_heads_up_notification_decay\">").append(ms).append("</integer>\n");
-                    sXml.append("  <integer name=\"sticky_heads_up_notification_time\">").append(Math.max(ms, 60000)).append("</integer>\n");
-                }
-                sXml.append("</vivo_theme_values>\n");
-                String p = stageSimpleXmlZip("tweak_systemui.zip", sXml.toString());
+            // 1) SystemUI (heads-up notification lifetime) — restart via am crash (killall lacks perm on u0_a*)
+            if (twHeadsUpSec != 5) {
+                int ms = twHeadsUpSec * 1000;
+                String sXml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n"
+                        + "  <integer name=\"heads_up_notification_decay\">" + ms + "</integer>\n"
+                        + "  <integer name=\"auto_heads_up_notification_decay\">" + ms + "</integer>\n"
+                        + "  <integer name=\"sticky_heads_up_notification_time\">" + Math.max(ms, 60000) + "</integer>\n"
+                        + "</vivo_theme_values>\n";
+                String p = stageSimpleXmlZip("tweak_systemui.zip", sXml);
                 cmd.append("rm -f /data/bbkcore/theme/com.android.systemui && cp '").append(p)
                         .append("' /data/bbkcore/theme/com.android.systemui && chmod 644 /data/bbkcore/theme/com.android.systemui && rm -f '")
-                        .append(p).append("'; killall com.android.systemui 2>/dev/null; ");
+                        .append(p).append("'; am crash com.android.systemui >/dev/null 2>&1; ");
             } else {
-                cmd.append("if [ -f /data/bbkcore/theme/com.android.systemui ]; then rm -f /data/bbkcore/theme/com.android.systemui; killall com.android.systemui 2>/dev/null; fi; ");
+                cmd.append("if [ -f /data/bbkcore/theme/com.android.systemui ]; then rm -f /data/bbkcore/theme/com.android.systemui; am crash com.android.systemui >/dev/null 2>&1; fi; ");
             }
 
-            // 3) framework-res (android)
+            // 2) framework-res (android)
             if (twNoUnplugWake || twNoSafeVol) {
                 StringBuilder aXml = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n");
                 if (twNoUnplugWake) {
