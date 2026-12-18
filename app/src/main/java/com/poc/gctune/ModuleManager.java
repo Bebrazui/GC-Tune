@@ -220,15 +220,16 @@ public final class ModuleManager {
         }
     }
 
-    /** Seeds built-in modules once (disabled by default) if not yet seeded. */
+    /** Seeds built-in modules once (or refreshes disabled bundled module on version bump). */
     public static void ensureBundledModules(Context ctx) {
         SharedPreferences sp = prefs(ctx);
-        if (sp.getBoolean("bundled_debloat_seeded", false)) return;
+        int ver = sp.getInt("bundled_debloat_ver", 0);
+        if (ver >= 2) return;
         try {
-            if (!isInstalled(ctx, "cn_debloat")) {
+            if (!isInstalled(ctx, "cn_debloat") || !isEnabled(ctx, "cn_debloat")) {
                 installBundledDebloat(ctx);
             }
-            sp.edit().putBoolean("bundled_debloat_seeded", true).apply();
+            sp.edit().putInt("bundled_debloat_ver", 2).apply();
         } catch (Throwable ignored) {}
     }
 
@@ -240,11 +241,20 @@ public final class ModuleManager {
 
     /**
      * Builds the uid 1000 shell command to enable or disable a module.
-     * Stages any overlays/<pkg> zips into Download/gctune/mod_<id>_<pkg>.zip.
+     * Injects ui_print() and chooseport() helpers backed by ModuleSessionServer when streamPort > 0.
      */
-    public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable) throws IOException {
+    public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable, int streamPort) throws IOException {
         StringBuilder sb = new StringBuilder();
         File modDir = new File(rootDir(ctx), mod.id);
+
+        String preamble = "";
+        if (streamPort > 0) {
+            preamble = "GCT_PORT=" + streamPort + "\n"
+                    + "ui_print() { printf '%s\\n' \"$*\" | toybox nc 127.0.0.1 $GCT_PORT 2>/dev/null || echo \"$*\"; }\n"
+                    + "chooseport() { _r=$(echo __CHOOSEPORT__ | toybox nc 127.0.0.1 $GCT_PORT 2>/dev/null); [ \"$_r\" = \"UP\" ] && return 0; return 1; }\n";
+        } else {
+            preamble = "ui_print() { echo \"$*\"; }\nchooseport() { return 0; }\n";
+        }
 
         if (enable) {
             for (String pkg : mod.overlayPackages) {
@@ -266,7 +276,8 @@ public final class ModuleManager {
                 }
             }
             if (!mod.applyCode.isEmpty()) {
-                String b64 = Base64.encodeToString(mod.applyCode.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                String full = preamble + mod.applyCode;
+                String b64 = Base64.encodeToString(full.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
                 sb.append("echo ").append(b64).append("|base64 -d|sh; ");
             }
             sb.append("echo MOD_OK:").append(mod.id).append(":ON");
@@ -280,7 +291,8 @@ public final class ModuleManager {
                 }
             }
             if (!mod.revertCode.isEmpty()) {
-                String b64 = Base64.encodeToString(mod.revertCode.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                String full = preamble + mod.revertCode;
+                String b64 = Base64.encodeToString(full.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
                 sb.append("echo ").append(b64).append("|base64 -d|sh; ");
             }
             sb.append("echo MOD_OK:").append(mod.id).append(":OFF");

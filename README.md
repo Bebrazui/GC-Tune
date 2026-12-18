@@ -10,7 +10,7 @@
 **Material 3 Expressive system toolkit for Vivo & iQOO (OriginOS) — without root or an unlocked bootloader.**  
 Replace Chinese BlueLM Copilot on the nav bar with Gemini (or any assistant), recolor and customize OriginOS System Settings, install `.ttf` fonts and `.itz` themes, recolor icons with 35 Material 3 Expressive shapes, and run `uid 1000` commands directly from your phone.
 
-[Download Latest APK](https://github.com/Bebrazui/GC-Tune/releases/latest) · [Screenshots](#screenshots) · [Compatibility](#compatibility) · [Quick Setup](#quick-setup) · [Building](#building)
+[Download Latest APK](https://github.com/Bebrazui/GC-Tune/releases/latest) · [Screenshots](#screenshots) · [Modules Guide](docs/MODULES.md) · [Compatibility](#compatibility) · [Quick Setup](#quick-setup) · [Building](#building)
 
 ---
 
@@ -24,6 +24,8 @@ Replace Chinese BlueLM Copilot on the nav bar with Gemini (or any assistant), re
 
 ## Features
 
+- **Magisk-style Modules System (`.zip`)**  
+  Install `.zip` modules with name, avatar icon, description, code viewer, resource overlays (`overlays/<pkg>`), live terminal streaming (`ui_print`), and Volume Key selection (`chooseport` with `Vol+`/`Vol-`). Ships with the preloaded **China Debloat** module. See [docs/MODULES.md](docs/MODULES.md) to build your own.
 - **Replace BlueLM Copilot with Gemini / Any Assistant**  
   Disable BlueLM Copilot on the bottom gesture bar and launch Gemini or any installed assistant via a native `uid 1000` input daemon (`NavAssistDaemon`), surviving reboots.
 - **System Settings Customization (Colors, About Phone, Texts)**  

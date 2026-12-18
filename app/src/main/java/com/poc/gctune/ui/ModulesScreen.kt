@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +103,7 @@ class ModulesUiState {
     var terminalSubtitle by mutableStateOf("")
     var terminalRunning by mutableStateOf(false)
     var terminalFailed by mutableStateOf(false)
+    var waitingVolKey by mutableStateOf(false)
     var terminalLines by mutableStateOf<List<String>>(emptyList())
 }
 
@@ -112,6 +115,7 @@ interface ModulesCallbacks {
     fun onCloseTerminal()
     fun onCancelTerminal()
     fun onCopyTerminalLog()
+    fun onVolumeKey(up: Boolean)
 }
 
 object ModulesHost {
@@ -524,6 +528,35 @@ private fun ModuleTerminalScreen(
                             ),
                             color = lineColor,
                         )
+                    }
+                }
+            }
+
+            // Interactive Vol+ / Vol- controls when script calls chooseport
+            if (state.waitingVolKey) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Button(
+                        onClick = { callbacks.onVolumeKey(true) },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Vol+", style = MaterialTheme.typography.labelLarge)
+                    }
+                    FilledTonalButton(
+                        onClick = { callbacks.onVolumeKey(false) },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.VolumeDown, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Vol-", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

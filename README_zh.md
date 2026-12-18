@@ -10,7 +10,7 @@
 **面向 vivo / iQOO（OriginOS）的 Material 3 Expressive 免 Root 系统工具箱（无需解锁 Bootloader）。**  
 支持关闭导航条蓝心小V并替换为 Gemini 或任意语音助手、自定义系统设置配色与“关于手机”图片/文本、安装 `.ttf` 字体与 `.itz` 主题、35 种 Material 3 Expressive 图标形状，以及直接执行 `uid 1000` 系统命令。
 
-[下载最新版 APK](https://github.com/Bebrazui/GC-Tune/releases/latest) · [界面截图](#界面截图) · [兼容性](#兼容性) · [快速上手](#快速上手) · [源码编译](#源码编译)
+[下载最新版 APK](https://github.com/Bebrazui/GC-Tune/releases/latest) · [界面截图](#界面截图) · [模块开发文档](docs/MODULES.md) · [兼容性](#兼容性) · [快速上手](#快速上手) · [源码编译](#源码编译)
 
 ---
 
@@ -24,6 +24,8 @@
 
 ## 核心功能
 
+- **类 Magisk 模块系统（`.zip`）**  
+  支持导入带名称、图标、描述、代码查看器、资源覆盖（`overlays/<pkg>`）的 `.zip` 模块，内置实时终端日志（`ui_print`）与音量键交互选择（`chooseport`，`Vol+` / `Vol-`），预置 **China Debloat** 精简模块。开发文档见 [docs/MODULES.md](docs/MODULES.md)。
 - **替换导航条蓝心小V为 Gemini 或任意助手**  
   关闭底部导航条上的蓝心小V，通过原生 `uid 1000` 守护进程（`NavAssistDaemon`）长按导航条启动 Gemini 或任意指定应用，重启后自动恢复。
 - **系统设置深度定制（配色 / 关于手机 / 文本替换）**  

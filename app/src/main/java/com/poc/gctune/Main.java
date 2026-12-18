@@ -254,6 +254,7 @@ public class Main extends ComponentActivity {
     private SettingsThemeUiState stUiState;
     private MiscUiState miscUiState;
     private ModulesUiState modulesUiState;
+    private ModuleSessionServer moduleServer;
     private boolean moduleRun = false;
     private String pendingModId = null;
     private boolean pendingModEnable = false;
@@ -549,6 +550,23 @@ public class Main extends ComponentActivity {
         if (fontHintPulse != null) fontHintPulse.cancel();
         if (dotPulse != null) dotPulse.cancel();
         if (compatExec != null) compatExec.shutdownNow();
+        closeModuleServer();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        if (modulesUiState != null && modulesUiState.getTerminalVisible()
+                && modulesUiState.getWaitingVolKey() && moduleServer != null) {
+            if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
+                moduleServer.sendVolumeKey(true);
+                return true;
+            }
+            if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) {
+                moduleServer.sendVolumeKey(false);
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     // ------------------------------------------------------------------ UI
@@ -1043,6 +1061,10 @@ public class Main extends ComponentActivity {
                     toast("Скопировано");
                 } catch (Throwable ignored) {}
             }
+
+            @Override public void onVolumeKey(boolean up) {
+                if (moduleServer != null) moduleServer.sendVolumeKey(up);
+            }
         });
         refreshModulesList();
     }
@@ -1083,6 +1105,16 @@ public class Main extends ComponentActivity {
         modulesUiState.setBusy(busy);
     }
 
+    private void closeModuleServer() {
+        if (moduleServer != null) {
+            moduleServer.close();
+            moduleServer = null;
+        }
+        if (modulesUiState != null) {
+            modulesUiState.setWaitingVolKey(false);
+        }
+    }
+
     private void runModuleToggle(String id, boolean enable, boolean deleteAfter) {
         if (busy) {
             toast("Дождитесь текущей команды");
@@ -1102,10 +1134,33 @@ public class Main extends ComponentActivity {
             appendTermLine("- Overlays: " + mod.overlayPackages);
         }
 
+        closeModuleServer();
+        int streamPort = 0;
+        try {
+            moduleServer = new ModuleSessionServer(new ModuleSessionServer.Listener() {
+                @Override public void onLine(final String line) {
+                    h.post(new Runnable() {
+                        @Override public void run() { appendTermLine(line); }
+                    });
+                }
+                @Override public void onWaitingKey(final boolean waiting) {
+                    h.post(new Runnable() {
+                        @Override public void run() {
+                            if (modulesUiState != null) modulesUiState.setWaitingVolKey(waiting);
+                        }
+                    });
+                }
+            });
+            streamPort = moduleServer.start();
+        } catch (Throwable t) {
+            closeModuleServer();
+        }
+
         String cmd;
         try {
-            cmd = ModuleManager.buildToggleCommand(this, mod, enable);
+            cmd = ModuleManager.buildToggleCommand(this, mod, enable, streamPort);
         } catch (Throwable t) {
+            closeModuleServer();
             appendTermLine("! ERROR: " + t.getMessage());
             if (modulesUiState != null) {
                 modulesUiState.setTerminalRunning(false);
@@ -1126,6 +1181,7 @@ public class Main extends ComponentActivity {
             appendTermLine("- Waiting for Game Cube sidebar (open FPS panel)...");
         }
         if (!apply(cmd)) {
+            closeModuleServer();
             moduleRun = false;
             pendingModId = null;
             appendTermLine("! ERROR: Channel unavailable. Add GC Tune to Game Cube.");
@@ -1139,6 +1195,7 @@ public class Main extends ComponentActivity {
     }
 
     private void moduleResult(boolean ok, Entry e) {
+        closeModuleServer();
         moduleRun = false;
         String id = pendingModId;
         boolean wantEnable = pendingModEnable;
@@ -7720,6 +7777,7 @@ public class Main extends ComponentActivity {
             refreshCompatAsync();
         }
         if (moduleRun) {
+            closeModuleServer();
             moduleRun = false;
             pendingModId = null;
             pendingModDeleteAfter = false;
