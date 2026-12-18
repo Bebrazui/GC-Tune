@@ -232,4 +232,7 @@
     <string name="modules_revert_label">Disable (revert.sh)</string>
     <string name="modules_overlays_fmt">Overlays: %1$s</string>
     <string name="modules_no_code">No scripts included</string>
+    <string name="modules_terminal_done">Done</string>
+    <string name="modules_terminal_copy">Copy log</string>
+    <string name="modules_terminal_cancel">Cancel</string>
 </resources>

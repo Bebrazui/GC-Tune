@@ -232,4 +232,7 @@
     <string name="modules_revert_label">Отключение (revert.sh)</string>
     <string name="modules_overlays_fmt">Оверлеи: %1$s</string>
     <string name="modules_no_code">Скрипты отсутствуют</string>
+    <string name="modules_terminal_done">Готово</string>
+    <string name="modules_terminal_copy">Копировать</string>
+    <string name="modules_terminal_cancel">Отмена</string>
 </resources>

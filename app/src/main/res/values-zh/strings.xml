@@ -232,4 +232,7 @@
     <string name="modules_revert_label">停用脚本 (revert.sh)</string>
     <string name="modules_overlays_fmt">资源覆盖：%1$s</string>
     <string name="modules_no_code">无脚本代码</string>
+    <string name="modules_terminal_done">完成</string>
+    <string name="modules_terminal_copy">复制日志</string>
+    <string name="modules_terminal_cancel">取消</string>
 </resources>

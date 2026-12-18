@@ -992,6 +992,7 @@ public class Main extends ComponentActivity {
     }
 
     private void mountComposeModules() {
+        ModuleManager.ensureBundledModules(this);
         modulesUiState = new ModulesUiState();
         ModulesHost.mount(this, modulesUiState, new ModulesCallbacks() {
             @Override public void onBack() { finish(); }
@@ -1007,18 +1008,6 @@ public class Main extends ComponentActivity {
                 }
             }
 
-            @Override public void onInstallBundledDebloat() {
-                try {
-                    ModuleManager.ModuleInfo m = ModuleManager.installBundledDebloat(Main.this);
-                    modulesUiState.setStatusText(m.name + " v" + m.version);
-                    modulesUiState.setStatusError(false);
-                    refreshModulesList();
-                } catch (Throwable t) {
-                    modulesUiState.setStatusText("Error: " + t.getMessage());
-                    modulesUiState.setStatusError(true);
-                }
-            }
-
             @Override public void onToggleModule(String id, boolean enable) {
                 runModuleToggle(id, enable, false);
             }
@@ -1031,8 +1020,48 @@ public class Main extends ComponentActivity {
                     refreshModulesList();
                 }
             }
+
+            @Override public void onCloseTerminal() {
+                if (modulesUiState != null) modulesUiState.setTerminalVisible(false);
+            }
+
+            @Override public void onCancelTerminal() {
+                cancelRun();
+            }
+
+            @Override public void onCopyTerminalLog() {
+                if (modulesUiState == null) return;
+                StringBuilder sb = new StringBuilder();
+                for (String l : modulesUiState.getTerminalLines()) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(l);
+                }
+                try {
+                    android.content.ClipboardManager cl =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cl.setPrimaryClip(android.content.ClipData.newPlainText("GC Tune Module Log", sb.toString()));
+                    toast("Скопировано");
+                } catch (Throwable ignored) {}
+            }
         });
         refreshModulesList();
+    }
+
+    private void appendTermLine(String line) {
+        if (modulesUiState == null || line == null) return;
+        List<String> cur = new ArrayList<>(modulesUiState.getTerminalLines());
+        cur.add(line);
+        modulesUiState.setTerminalLines(cur);
+    }
+
+    private void openModuleTerminal(String title, String subtitle, boolean running) {
+        if (modulesUiState == null) return;
+        modulesUiState.setTerminalTitle(title);
+        modulesUiState.setTerminalSubtitle(subtitle);
+        modulesUiState.setTerminalRunning(running);
+        modulesUiState.setTerminalFailed(false);
+        modulesUiState.setTerminalLines(new ArrayList<String>());
+        modulesUiState.setTerminalVisible(true);
     }
 
     private void refreshModulesList() {
@@ -1051,7 +1080,6 @@ public class Main extends ComponentActivity {
             ));
         }
         modulesUiState.setModules(rows);
-        modulesUiState.setDebloatInstalled(ModuleManager.isInstalled(this, "cn_debloat"));
         modulesUiState.setBusy(busy);
     }
 
@@ -1062,13 +1090,26 @@ public class Main extends ComponentActivity {
         }
         ModuleManager.ModuleInfo mod = ModuleManager.loadModule(this, id);
         if (mod == null) return;
+
+        openModuleTerminal(
+                mod.name,
+                "v" + mod.version + (mod.author.isEmpty() ? "" : " · " + mod.author),
+                true
+        );
+        appendTermLine("- GC Tune Module Installer");
+        appendTermLine("- Target: " + mod.id + " (" + (deleteAfter ? "remove" : (enable ? "enable" : "disable")) + ")");
+        if (!mod.overlayPackages.isEmpty()) {
+            appendTermLine("- Overlays: " + mod.overlayPackages);
+        }
+
         String cmd;
         try {
             cmd = ModuleManager.buildToggleCommand(this, mod, enable);
         } catch (Throwable t) {
+            appendTermLine("! ERROR: " + t.getMessage());
             if (modulesUiState != null) {
-                modulesUiState.setStatusText("Error: " + t.getMessage());
-                modulesUiState.setStatusError(true);
+                modulesUiState.setTerminalRunning(false);
+                modulesUiState.setTerminalFailed(true);
             }
             return;
         }
@@ -1079,17 +1120,20 @@ public class Main extends ComponentActivity {
         if (modulesUiState != null) {
             modulesUiState.setBusy(true);
             modulesUiState.setShowHint(true);
-            modulesUiState.setStatusText(mod.name + "…");
-            modulesUiState.setStatusError(false);
+        }
+        appendTermLine("- Dispatching to uid 1000 channel...");
+        if (!ChannelService.wakeSocket()) {
+            appendTermLine("- Waiting for Game Cube sidebar (open FPS panel)...");
         }
         if (!apply(cmd)) {
             moduleRun = false;
             pendingModId = null;
+            appendTermLine("! ERROR: Channel unavailable. Add GC Tune to Game Cube.");
             if (modulesUiState != null) {
                 modulesUiState.setBusy(false);
                 modulesUiState.setShowHint(false);
-                modulesUiState.setStatusText("Откройте шторку Game Cube и повторите");
-                modulesUiState.setStatusError(true);
+                modulesUiState.setTerminalRunning(false);
+                modulesUiState.setTerminalFailed(true);
             }
         }
     }
@@ -1104,10 +1148,18 @@ public class Main extends ComponentActivity {
         if (modulesUiState != null) {
             modulesUiState.setBusy(false);
             modulesUiState.setShowHint(false);
+            modulesUiState.setTerminalRunning(false);
         }
         String out = (ok && e != null && e.out != null) ? e.out.trim() : "";
+        if (!out.isEmpty() && !NO_OUTPUT.equals(out)) {
+            for (String line : out.split("\r?\n")) {
+                if (!line.startsWith("MOD_OK:")) appendTermLine(line);
+            }
+        }
         if (!ok || id == null) {
+            appendTermLine("! ERROR: No response from uid 1000");
             if (modulesUiState != null) {
+                modulesUiState.setTerminalFailed(true);
                 modulesUiState.setStatusText("Нет ответа от uid 1000");
                 modulesUiState.setStatusError(true);
             }
@@ -1116,14 +1168,18 @@ public class Main extends ComponentActivity {
         }
         if (delAfter) {
             ModuleManager.deleteModule(this, id);
+            appendTermLine("- Module removed.");
             if (modulesUiState != null) {
+                modulesUiState.setTerminalFailed(false);
                 modulesUiState.setStatusText(id + ": removed");
                 modulesUiState.setStatusError(false);
             }
         } else {
             ModuleManager.setEnabledFlag(this, id, wantEnable);
+            appendTermLine(wantEnable ? "- Module enabled." : "- Module disabled.");
             if (modulesUiState != null) {
-                modulesUiState.setStatusText(out.isEmpty() ? (id + (wantEnable ? ": ON" : ": OFF")) : out);
+                modulesUiState.setTerminalFailed(false);
+                modulesUiState.setStatusText(id + (wantEnable ? ": ON" : ": OFF"));
                 modulesUiState.setStatusError(false);
             }
         }
@@ -7460,18 +7516,29 @@ public class Main extends ComponentActivity {
     }
 
     private void installModuleFromUri(Uri uri) {
+        openModuleTerminal(getString(R.string.modules_title), "archive", true);
+        appendTermLine("- Installing module from zip...");
         try (InputStream is = cr.openInputStream(uri)) {
             if (is == null) throw new IOException("Cannot open file");
             ModuleManager.ModuleInfo m = ModuleManager.installFromZip(this, is);
             if (modulesUiState != null) {
-                modulesUiState.setStatusText(m.name + " v" + m.version);
-                modulesUiState.setStatusError(false);
+                modulesUiState.setTerminalTitle(m.name);
+                modulesUiState.setTerminalSubtitle("v" + m.version + (m.author.isEmpty() ? "" : " · " + m.author));
+                modulesUiState.setTerminalRunning(false);
+                modulesUiState.setTerminalFailed(false);
             }
+            appendTermLine("* " + m.name + " v" + m.version);
+            if (!m.author.isEmpty()) appendTermLine("- Author: " + m.author);
+            if (!m.description.isEmpty()) appendTermLine("- " + m.description);
+            if (!m.overlayPackages.isEmpty()) appendTermLine("- Overlays: " + m.overlayPackages);
+            appendTermLine("- Scripts: apply=" + (!m.applyCode.isEmpty()) + ", revert=" + (!m.revertCode.isEmpty()));
+            appendTermLine("- Done! Toggle the module switch to activate.");
             refreshModulesList();
         } catch (Throwable t) {
+            appendTermLine("! ERROR: " + t.getMessage());
             if (modulesUiState != null) {
-                modulesUiState.setStatusText("Error: " + t.getMessage());
-                modulesUiState.setStatusError(true);
+                modulesUiState.setTerminalRunning(false);
+                modulesUiState.setTerminalFailed(true);
             }
         }
     }
@@ -7656,9 +7723,12 @@ public class Main extends ComponentActivity {
             moduleRun = false;
             pendingModId = null;
             pendingModDeleteAfter = false;
+            appendTermLine("! Cancelled by user.");
             if (modulesUiState != null) {
                 modulesUiState.setBusy(false);
                 modulesUiState.setShowHint(false);
+                modulesUiState.setTerminalRunning(false);
+                modulesUiState.setTerminalFailed(true);
             }
         }
         setWinTitle(BENIGN_TITLE);

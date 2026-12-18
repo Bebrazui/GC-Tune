@@ -232,4 +232,7 @@
     <string name="modules_revert_label">Khi tắt (revert.sh)</string>
     <string name="modules_overlays_fmt">Lớp phủ: %1$s</string>
     <string name="modules_no_code">Không có mã lệnh</string>
+    <string name="modules_terminal_done">Xong</string>
+    <string name="modules_terminal_copy">Sao chép</string>
+    <string name="modules_terminal_cancel">Hủy</string>
 </resources>

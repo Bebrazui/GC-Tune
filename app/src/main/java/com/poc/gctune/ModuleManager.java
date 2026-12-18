@@ -220,6 +220,18 @@ public final class ModuleManager {
         }
     }
 
+    /** Seeds built-in modules once (disabled by default) if not yet seeded. */
+    public static void ensureBundledModules(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        if (sp.getBoolean("bundled_debloat_seeded", false)) return;
+        try {
+            if (!isInstalled(ctx, "cn_debloat")) {
+                installBundledDebloat(ctx);
+            }
+            sp.edit().putBoolean("bundled_debloat_seeded", true).apply();
+        } catch (Throwable ignored) {}
+    }
+
     public static void deleteModule(Context ctx, String id) {
         String safe = sanitizeId(id);
         prefs(ctx).edit().remove("en_" + safe).apply();
