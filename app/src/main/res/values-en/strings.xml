@@ -217,4 +217,19 @@
     <string name="misc_headsup_title">Heads-up popup duration</string>
     <string name="misc_headsup_stock">5s (stock)</string>
     <string name="misc_apply_tweaks">Apply tweaks</string>
+
+    <!-- Modules Screen -->
+    <string name="modules_title">Modules</string>
+    <string name="modules_hub_sub">Install .zip modules with scripts and overlays</string>
+    <string name="modules_badge_new">New</string>
+    <string name="modules_install_zip">Install module (.zip)</string>
+    <string name="modules_install_debloat">Install China Debloat</string>
+    <string name="modules_empty">No modules installed. Load a .zip module or install the built-in China Debloat.</string>
+    <string name="modules_view_code">Code</string>
+    <string name="modules_delete">Delete</string>
+    <string name="modules_code_dialog_title">Module code</string>
+    <string name="modules_apply_label">Enable (apply.sh)</string>
+    <string name="modules_revert_label">Disable (revert.sh)</string>
+    <string name="modules_overlays_fmt">Overlays: %1$s</string>
+    <string name="modules_no_code">No scripts included</string>
 </resources>

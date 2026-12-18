@@ -217,4 +217,19 @@
     <string name="misc_headsup_title">悬浮通知显示时长</string>
     <string name="misc_headsup_stock">5 秒 (默认)</string>
     <string name="misc_apply_tweaks">应用微调</string>
+
+    <!-- Modules Screen -->
+    <string name="modules_title">模块</string>
+    <string name="modules_hub_sub">安装包含脚本与资源覆盖的 .zip 模块</string>
+    <string name="modules_badge_new">New</string>
+    <string name="modules_install_zip">安装模块 (.zip)</string>
+    <string name="modules_install_debloat">安装内置精简模块 (China Debloat)</string>
+    <string name="modules_empty">尚未安装模块。可导入 .zip 模块或安装内置的中国区精简模块。</string>
+    <string name="modules_view_code">代码</string>
+    <string name="modules_delete">删除</string>
+    <string name="modules_code_dialog_title">模块代码</string>
+    <string name="modules_apply_label">启用脚本 (apply.sh)</string>
+    <string name="modules_revert_label">停用脚本 (revert.sh)</string>
+    <string name="modules_overlays_fmt">资源覆盖：%1$s</string>
+    <string name="modules_no_code">无脚本代码</string>
 </resources>

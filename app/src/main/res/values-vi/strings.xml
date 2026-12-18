@@ -217,4 +217,19 @@
     <string name="misc_headsup_title">Thời gian hiện thông báo nổi</string>
     <string name="misc_headsup_stock">5 giây (gốc)</string>
     <string name="misc_apply_tweaks">Áp dụng tinh chỉnh</string>
+
+    <!-- Modules Screen -->
+    <string name="modules_title">Mô-đun</string>
+    <string name="modules_hub_sub">Cài đặt mô-đun .zip kèm mã lệnh và lớp phủ</string>
+    <string name="modules_badge_new">New</string>
+    <string name="modules_install_zip">Cài đặt mô-đun (.zip)</string>
+    <string name="modules_install_debloat">Cài đặt China Debloat</string>
+    <string name="modules_empty">Chưa cài đặt mô-đun nào. Hãy tải tệp .zip hoặc cài China Debloat có sẵn.</string>
+    <string name="modules_view_code">Mã</string>
+    <string name="modules_delete">Xóa</string>
+    <string name="modules_code_dialog_title">Mã nguồn mô-đun</string>
+    <string name="modules_apply_label">Khi bật (apply.sh)</string>
+    <string name="modules_revert_label">Khi tắt (revert.sh)</string>
+    <string name="modules_overlays_fmt">Lớp phủ: %1$s</string>
+    <string name="modules_no_code">Không có mã lệnh</string>
 </resources>

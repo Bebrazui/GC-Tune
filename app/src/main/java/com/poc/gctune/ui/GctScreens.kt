@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Language
@@ -153,6 +154,7 @@ interface MainShellCallbacks {
     fun onOpenIcons()
     fun onOpenFonts()
     fun onOpenMisc()
+    fun onOpenModules()
     fun onToggleRequireGame(enabled: Boolean)
     fun onToggleDaemon(enabled: Boolean)
     fun onChangeTimeout(sec: Int)
@@ -830,6 +832,77 @@ private fun CustomizeHubTab(callbacks: MainShellCallbacks) {
             style = MaterialTheme.typography.displayMedium,
             color = cs.onSurface,
         )
+
+        // Large featured Modules card with New badge
+        val modulesCardShape = RoundedCornerShape(28.dp)
+        Surface(
+            shape = modulesCardShape,
+            color = cs.primaryContainer,
+            contentColor = cs.onPrimaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(modulesCardShape)
+                .clickable { callbacks.onOpenModules() },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .background(cs.primary),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Extension,
+                        contentDescription = null,
+                        tint = cs.onPrimary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.modules_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = cs.onPrimaryContainer,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.modules_badge_new),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = stringResource(R.string.modules_hub_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onPrimaryContainer.copy(alpha = 0.82f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = cs.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
 
         // Expressive contrasting hero tiles
         Row(

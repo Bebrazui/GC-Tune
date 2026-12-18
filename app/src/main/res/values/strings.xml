@@ -217,4 +217,19 @@
     <string name="misc_headsup_title">Время показа уведомлений</string>
     <string name="misc_headsup_stock">5 с (сток)</string>
     <string name="misc_apply_tweaks">Применить твики</string>
+
+    <!-- Modules Screen -->
+    <string name="modules_title">Модули</string>
+    <string name="modules_hub_sub">Установка .zip модулей с кодом и оверлеями</string>
+    <string name="modules_badge_new">New</string>
+    <string name="modules_install_zip">Установить модуль (.zip)</string>
+    <string name="modules_install_debloat">Установить China Debloat</string>
+    <string name="modules_empty">Модули не установлены. Загрузите .zip модуль или установите встроенный China Debloat.</string>
+    <string name="modules_view_code">Код</string>
+    <string name="modules_delete">Удалить</string>
+    <string name="modules_code_dialog_title">Код модуля</string>
+    <string name="modules_apply_label">Включение (apply.sh)</string>
+    <string name="modules_revert_label">Отключение (revert.sh)</string>
+    <string name="modules_overlays_fmt">Оверлеи: %1$s</string>
+    <string name="modules_no_code">Скрипты отсутствуют</string>
 </resources>

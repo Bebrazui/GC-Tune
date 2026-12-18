@@ -71,6 +71,10 @@ import com.poc.gctune.ui.MainShellCallbacks;
 import com.poc.gctune.ui.MainUiState;
 import com.poc.gctune.ui.MiscCallbacks;
 import com.poc.gctune.ui.MiscUiState;
+import com.poc.gctune.ui.ModuleRowItem;
+import com.poc.gctune.ui.ModulesCallbacks;
+import com.poc.gctune.ui.ModulesHost;
+import com.poc.gctune.ui.ModulesUiState;
 import com.poc.gctune.ui.SettingsStringRowItem;
 import com.poc.gctune.ui.SettingsThemeCallbacks;
 import com.poc.gctune.ui.SettingsThemeUiState;
@@ -188,6 +192,7 @@ public class Main extends ComponentActivity {
     private static final int REQ_PICK_ABOUT_IMG = 2004;
     private static final int REQ_EXPORT_SETTINGS_PRESET = 2005;
     private static final int REQ_IMPORT_SETTINGS_PRESET = 2006;
+    private static final int REQ_PICK_MODULE = 2007;
     private static final int RC_UNKNOWN = -999;
 
     /** Staging location of the picked .itz (public Download/gctune/theme.itz first). */
@@ -237,6 +242,7 @@ public class Main extends ComponentActivity {
     static final int PAGE_CUSTOM = 5;
     static final int PAGE_FONT = 6;
     static final int PAGE_SETTINGS_THEME = 7;
+    static final int PAGE_MODULES = 8;
 
     private View shellPage, themePage, iconsPage, settingsPage, miscPage;
     private View customPage, fontPage, settingsThemePage;
@@ -247,6 +253,11 @@ public class Main extends ComponentActivity {
     private IconsUiState iconsUiState;
     private SettingsThemeUiState stUiState;
     private MiscUiState miscUiState;
+    private ModulesUiState modulesUiState;
+    private boolean moduleRun = false;
+    private String pendingModId = null;
+    private boolean pendingModEnable = false;
+    private boolean pendingModDeleteAfter = false;
     private boolean compatRun = false;
     private CompatProbeState compatProbeState = CompatProbeState.IDLE;
     private String compatProbeOutput = "";
@@ -560,6 +571,9 @@ public class Main extends ComponentActivity {
                     break;
                 case PAGE_SETTINGS_THEME:
                     mountComposeSettingsTheme();
+                    break;
+                case PAGE_MODULES:
+                    mountComposeModules();
                     break;
                 default:
                     setContentView(new View(this));
@@ -977,6 +991,145 @@ public class Main extends ComponentActivity {
         updateMiscStatus();
     }
 
+    private void mountComposeModules() {
+        modulesUiState = new ModulesUiState();
+        ModulesHost.mount(this, modulesUiState, new ModulesCallbacks() {
+            @Override public void onBack() { finish(); }
+
+            @Override public void onInstallZip() {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Module .zip"), REQ_PICK_MODULE);
+                } catch (Throwable t) {
+                    toast("Не удалось открыть проводник");
+                }
+            }
+
+            @Override public void onInstallBundledDebloat() {
+                try {
+                    ModuleManager.ModuleInfo m = ModuleManager.installBundledDebloat(Main.this);
+                    modulesUiState.setStatusText(m.name + " v" + m.version);
+                    modulesUiState.setStatusError(false);
+                    refreshModulesList();
+                } catch (Throwable t) {
+                    modulesUiState.setStatusText("Error: " + t.getMessage());
+                    modulesUiState.setStatusError(true);
+                }
+            }
+
+            @Override public void onToggleModule(String id, boolean enable) {
+                runModuleToggle(id, enable, false);
+            }
+
+            @Override public void onDeleteModule(String id) {
+                if (ModuleManager.isEnabled(Main.this, id)) {
+                    runModuleToggle(id, false, true);
+                } else {
+                    ModuleManager.deleteModule(Main.this, id);
+                    refreshModulesList();
+                }
+            }
+        });
+        refreshModulesList();
+    }
+
+    private void refreshModulesList() {
+        if (modulesUiState == null) return;
+        List<ModuleManager.ModuleInfo> raw = ModuleManager.listModules(this);
+        List<ModuleRowItem> rows = new ArrayList<>(raw.size());
+        for (ModuleManager.ModuleInfo m : raw) {
+            StringBuilder ov = new StringBuilder();
+            for (int i = 0; i < m.overlayPackages.size(); i++) {
+                if (i > 0) ov.append(", ");
+                ov.append(m.overlayPackages.get(i));
+            }
+            rows.add(new ModuleRowItem(
+                    m.id, m.name, m.version, m.author, m.description,
+                    m.enabled, m.applyCode, m.revertCode, ov.toString(), m.icon
+            ));
+        }
+        modulesUiState.setModules(rows);
+        modulesUiState.setDebloatInstalled(ModuleManager.isInstalled(this, "cn_debloat"));
+        modulesUiState.setBusy(busy);
+    }
+
+    private void runModuleToggle(String id, boolean enable, boolean deleteAfter) {
+        if (busy) {
+            toast("Дождитесь текущей команды");
+            return;
+        }
+        ModuleManager.ModuleInfo mod = ModuleManager.loadModule(this, id);
+        if (mod == null) return;
+        String cmd;
+        try {
+            cmd = ModuleManager.buildToggleCommand(this, mod, enable);
+        } catch (Throwable t) {
+            if (modulesUiState != null) {
+                modulesUiState.setStatusText("Error: " + t.getMessage());
+                modulesUiState.setStatusError(true);
+            }
+            return;
+        }
+        moduleRun = true;
+        pendingModId = id;
+        pendingModEnable = enable;
+        pendingModDeleteAfter = deleteAfter;
+        if (modulesUiState != null) {
+            modulesUiState.setBusy(true);
+            modulesUiState.setShowHint(true);
+            modulesUiState.setStatusText(mod.name + "…");
+            modulesUiState.setStatusError(false);
+        }
+        if (!apply(cmd)) {
+            moduleRun = false;
+            pendingModId = null;
+            if (modulesUiState != null) {
+                modulesUiState.setBusy(false);
+                modulesUiState.setShowHint(false);
+                modulesUiState.setStatusText("Откройте шторку Game Cube и повторите");
+                modulesUiState.setStatusError(true);
+            }
+        }
+    }
+
+    private void moduleResult(boolean ok, Entry e) {
+        moduleRun = false;
+        String id = pendingModId;
+        boolean wantEnable = pendingModEnable;
+        boolean delAfter = pendingModDeleteAfter;
+        pendingModId = null;
+        pendingModDeleteAfter = false;
+        if (modulesUiState != null) {
+            modulesUiState.setBusy(false);
+            modulesUiState.setShowHint(false);
+        }
+        String out = (ok && e != null && e.out != null) ? e.out.trim() : "";
+        if (!ok || id == null) {
+            if (modulesUiState != null) {
+                modulesUiState.setStatusText("Нет ответа от uid 1000");
+                modulesUiState.setStatusError(true);
+            }
+            refreshModulesList();
+            return;
+        }
+        if (delAfter) {
+            ModuleManager.deleteModule(this, id);
+            if (modulesUiState != null) {
+                modulesUiState.setStatusText(id + ": removed");
+                modulesUiState.setStatusError(false);
+            }
+        } else {
+            ModuleManager.setEnabledFlag(this, id, wantEnable);
+            if (modulesUiState != null) {
+                modulesUiState.setStatusText(out.isEmpty() ? (id + (wantEnable ? ": ON" : ": OFF")) : out);
+                modulesUiState.setStatusError(false);
+            }
+        }
+        refreshModulesList();
+    }
+
     private void mountComposeMainShell() {
         mainUiState = new MainUiState();
         mainUiState.setRequireGame(prefs.getBoolean("require_game", true));
@@ -1057,6 +1210,11 @@ public class Main extends ComponentActivity {
             @Override
             public void onOpenMisc() {
                 startActivity(new Intent(Main.this, MiscActivity.class));
+            }
+
+            @Override
+            public void onOpenModules() {
+                startActivity(new Intent(Main.this, ModulesActivity.class));
             }
 
             @Override
@@ -7295,6 +7453,27 @@ public class Main extends ComponentActivity {
                 && data != null && data.getData() != null) {
             readSettingsPresetFromUri(data.getData());
         }
+        if (requestCode == REQ_PICK_MODULE && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            installModuleFromUri(data.getData());
+        }
+    }
+
+    private void installModuleFromUri(Uri uri) {
+        try (InputStream is = cr.openInputStream(uri)) {
+            if (is == null) throw new IOException("Cannot open file");
+            ModuleManager.ModuleInfo m = ModuleManager.installFromZip(this, is);
+            if (modulesUiState != null) {
+                modulesUiState.setStatusText(m.name + " v" + m.version);
+                modulesUiState.setStatusError(false);
+            }
+            refreshModulesList();
+        } catch (Throwable t) {
+            if (modulesUiState != null) {
+                modulesUiState.setStatusText("Error: " + t.getMessage());
+                modulesUiState.setStatusError(true);
+            }
+        }
     }
 
     private void importFromFile(Uri uri) {
@@ -7473,6 +7652,15 @@ public class Main extends ComponentActivity {
             compatProbeState = CompatProbeState.IDLE;
             refreshCompatAsync();
         }
+        if (moduleRun) {
+            moduleRun = false;
+            pendingModId = null;
+            pendingModDeleteAfter = false;
+            if (modulesUiState != null) {
+                modulesUiState.setBusy(false);
+                modulesUiState.setShowHint(false);
+            }
+        }
         setWinTitle(BENIGN_TITLE);
         renderLog();
         refreshStatus();
@@ -7503,6 +7691,7 @@ public class Main extends ComponentActivity {
         if (customStrRun) customStringsResult(ok, e);
         if (miscRun) miscResult(ok, e);
         if (sysTweaksRun) sysTweaksResult(ok, e);
+        if (moduleRun) moduleResult(ok, e);
         if (compatRun) {
             compatRun = false;
             String out = e != null && e.out != null ? e.out.trim() : "";
