@@ -1,90 +1,44 @@
-# GC-Tune
+# GC Tune
 
 [![GitHub Release](https://img.shields.io/github/v/release/Bebrazui/GC-Tune?style=flat-square&color=2ea44f)](https://github.com/Bebrazui/GC-Tune/releases/latest)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-brightgreen.svg?style=flat-square)](https://android.com)
-[![OriginOS](https://img.shields.io/badge/OriginOS-Supported-informational.svg?style=flat-square)](https://www.vivo.com/origin-os)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B-brightgreen.svg?style=flat-square)](https://android.com)
+[![OriginOS](https://img.shields.io/badge/OriginOS-Vivo%20%2F%20iQOO-informational.svg?style=flat-square)](https://www.vivo.com/origin-os)
+[![UI](https://img.shields.io/badge/UI-Material%203%20Expressive-6750A4.svg?style=flat-square)](https://m3.material.io)
 
-An advanced system tuning utility and privilege channel implementation for OriginOS and vivo devices. GC-Tune leverages the Game Cube (Ultra Game Mode) execution environment to execute commands with elevated system privileges (`uid 1000` / `system`), install custom `.itz` themes, and apply custom icon pack coloring directly to the OriginOS launcher without root.
+Material 3 Expressive toolkit for Vivo and iQOO devices on OriginOS. Runs system-level (`uid 1000`) commands, themes System Settings, installs custom `.itz` themes and `.ttf` fonts, recolors launcher icons, replaces the nav-bar assistant, and applies system tweaks without root or an unlocked bootloader.
 
-[Download Latest Release](https://github.com/Bebrazui/GC-Tune/releases/latest) &bull; [Quick Setup](#quick-setup) &bull; [Features](#features) &bull; [Building](#building)
+[Download Latest Release](https://github.com/Bebrazui/GC-Tune/releases/latest) · [Quick Setup](#quick-setup) · [Features](#features) · [Building](#building)
 
 ---
 
-## Overview
+## Features
 
-GC-Tune is built around an IPC channel established through the privileged Game Cube subsystem. This grants `system` (uid 1000) execution capabilities to tune device settings, patch system themes, and tint icons with Material You and custom palettes.
-
-### Key Capabilities
-
-- **Privileged System Shell (`uid 1000`)**  
-  Run administrative shell commands directly under system credentials. Uses an idle-safe wake mechanism driven by `dumpsys SurfaceFlinger` and `logcat` signals without background polling or battery drain.
-
-- **OriginOS Theme Patcher (`.itz`)**  
-  Imports custom and third-party `.itz` theme archives, cleans up proprietary store metadata, and normalizes catalog identifiers (`id`, `id3`, `uid`) so custom themes can be previewed and applied via iTheme without license paywalls.
-
-- **System & Adaptive Icon Recoloring**  
-  Applies uniform icon tinting and styling directly into the OriginOS launcher:
-  - Material 3 and custom HEX color tinting
-  - Adjustable desaturation, brightness, and tint strength
-  - Custom background tiles and squircle corner radius adjustment
-  - Compatibility with standard third-party icon packs
-
-- **Zero Root Requirement**  
-  Requires no root access or bootloader unlocking. Operates purely through system framework integration and basic standard permissions (`WRITE_SECURE_SETTINGS` via ADB).
+- **System Shell (`uid 1000`) & Background Daemon**  
+  Executes commands as `uid 1000` via the Game Cube subsystem and keeps an idle-safe local wake daemon (`127.0.0.1:19998`) alive until reboot. Automatically grants `WRITE_SECURE_SETTINGS` on first trigger.
+- **Device Compatibility Diagnostics**  
+  Live status banner verifying Game Cube `uid 1000`, game mode state, active daemon, and channel response.
+- **System Settings Customization**  
+  Recolor switches, sliders, backgrounds, and titles (Monet wallpaper colors or manual HSV/HEX), replace the OriginOS logo card photo in *About Phone*, override device name and *About Phone* labels, search and bulk-replace any text in `Settings.apk`, and export/import presets as JSON.
+- **Themes (`.itz`) & System Fonts (`.ttf`)**  
+  Patches `.itz` theme metadata for iTheme import and installs custom `.ttf` fonts into `/data/vfonts` with `.bak` backups.
+- **Icon Recoloring & 35 Material 3 Expressive Shapes**  
+  Supports Monet and manual colors, desaturation/brightness/strength sliders, layered backgrounds, ADW/Nova icon packs, and all 35 Material 3 Expressive icon shapes.
+- **System Assistant & Nav-Bar Remap**  
+  Disable BlueLM Copilot on the bottom gesture bar and launch Gemini or any installed assistant via a native `uid 1000` input daemon (`NavAssistDaemon`).
+- **System Tweaks & Background Guard**  
+  Whitelist apps from Doze, freeze/unfreeze packages, disable headphone safe-volume warnings, disable screen wake on charger unplug, and adjust heads-up notification duration.
+- **Multi-language UI**  
+  Built-in language selector on first launch and in Settings: Russian, English, Simplified Chinese (`简体中文`), and Vietnamese (`Tiếng Việt`).
 
 ---
 
 ## Quick Setup
 
-### 1. Installation
-
-Download the signed APK from the [Releases](https://github.com/Bebrazui/GC-Tune/releases/latest) page and install it on your device:
-
-```bash
-adb install -r gctune-signed.apk
-```
-
-### 2. Grant Permissions
-
-Grant `WRITE_SECURE_SETTINGS` via ADB once after installation:
-
-```bash
-adb shell pm grant com.poc.gctune android.permission.WRITE_SECURE_SETTINGS
-```
-
-### 3. Add to Game Cube
-
-1. Open **Settings** &rarr; **Ultra Game Mode** (Game Cube).
-2. Go to **Supported Games** (Add Game).
-3. Under **Other Apps**, select **GC Tune** and add it to the game list.
-4. Launch GC Tune. The onboarding screen will confirm the active channel connection.
-
----
-
-## Architecture & IPC Channel
-
-```
- +-------------------------------------------------------+
- |                       GC Tune                         |
- |  com.poc.gctune (Activities / Foreground Service)      |
- +-------------------------------------------------------+
-                             |
-                   SurfaceControl / IPC
-                             v
- +-------------------------------------------------------+
- |                 Game Cube Subsystem                   |
- |              SurfaceFlinger / uid 1000                |
- +-------------------------------------------------------+
-                             |
-         +-------------------+-------------------+
-         |                   |                   |
-         v                   v                   v
-   System Shell        Theme Patcher        Icon Engine
- (uid 1000 execution)   (.itz rewrite)    (Launcher tint)
-```
-
-The app initiates a lightweight foreground service (`ChannelService`) holding the layer and ACK receiver while commands run. The watcher daemon runs strictly event-driven via `logcat`, ensuring zero CPU usage when idle.
+1. Download `gctune-signed.apk` from [Releases](https://github.com/Bebrazui/GC-Tune/releases/latest) and install it.
+2. Launch **GC Tune** and choose your language.
+3. Add **GC Tune** to **Ultra Game Mode (Game Cube) -> Supported Games -> Other Apps**.
+4. Return to GC Tune, tap **Test** (or run any command), pull the **Game Cube sidebar**, and tap the **Performance / FPS panel**.  
+   Once triggered, the `uid 1000` daemon starts and grants `WRITE_SECURE_SETTINGS` automatically.
 
 ---
 
@@ -92,24 +46,21 @@ The app initiates a lightweight foreground service (`ChannelService`) holding th
 
 ### Prerequisites
 
-- JDK 11 or higher
-- Android SDK (Platform 35 / Build-Tools 34.0.0+)
-- PowerShell (Windows / Linux / macOS)
+- JDK 17
+- Android SDK (compileSdk 35)
 
-### Build Steps
-
-Clone the repository and run the build script:
+### Build
 
 ```bash
 git clone https://github.com/Bebrazui/GC-Tune.git
 cd GC-Tune
-.\build.ps1
+./gradlew assembleRelease
 ```
 
-The script compiles the Java sources using `javac`, bundles the classes into a DEX file via `d8`, packages the APK via `aapt`, and signs it using `apksigner`.
+The signed release APK is output to `app/build/outputs/apk/release/app-release.apk`.
 
 ---
 
 ## Disclaimer
 
-This project is intended for research, device customization, and educational purposes. Ensure you comply with your device manufacturer policies before modifying system parameters.
+This project is provided for research and personal device customization. Modifying system resources is done at your own risk.
