@@ -92,6 +92,9 @@
     <string name="settings_lang_auto">Mặc định hệ thống</string>
     <string name="lang_picker_title">Chọn ngôn ngữ</string>
     <string name="lang_picker_sub">Bạn có thể đổi ngôn ngữ giao diện sau trong Cài đặt</string>
+    <string name="settings_link_github">GitHub</string>
+    <string name="settings_link_author">Tác giả</string>
+    <string name="settings_link_channel">Kênh Telegram</string>
     <string name="settings_about_footer">GC Tune %1$s</string>
 
     <!-- Common Sub-screens -->

@@ -92,6 +92,9 @@
     <string name="settings_lang_auto">System default</string>
     <string name="lang_picker_title">Choose language</string>
     <string name="lang_picker_sub">You can change the interface language later in Settings</string>
+    <string name="settings_link_github">GitHub</string>
+    <string name="settings_link_author">Author</string>
+    <string name="settings_link_channel">Telegram Channel</string>
     <string name="settings_about_footer">GC Tune %1$s</string>
 
     <!-- Common Sub-screens -->

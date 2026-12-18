@@ -78,3 +78,11 @@ cd GC-Tune
 ```
 
 编译产物位于 `app/build/outputs/apk/release/app-release.apk`。
+
+---
+
+## 许可证与免责声明
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 开源。
+
+本软件按**“现状”**提供，仅用于技术研究与个人设备自定义，不提供任何形式的担保。本项目与 vivo / iQOO 无关。修改系统资源所产生的一切风险由用户自行承担。

@@ -81,6 +81,8 @@ The built APK is placed in `app/build/outputs/apk/release/app-release.apk`.
 
 ---
 
-## Disclaimer
+## License & Disclaimer
 
-This project is intended for research and personal device customization. Modifying system resources is done at your own risk.
+Licensed under the [GNU General Public License v3.0](LICENSE).
+
+This project is provided **"as is"** for research and personal device customization only, without warranty of any kind. It is not affiliated with or endorsed by vivo or iQOO. Modifying system resources is done at your own risk.

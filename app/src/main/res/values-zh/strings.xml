@@ -92,6 +92,9 @@
     <string name="settings_lang_auto">跟随系统</string>
     <string name="lang_picker_title">选择语言</string>
     <string name="lang_picker_sub">稍后可在设置中随时更改界面语言</string>
+    <string name="settings_link_github">GitHub</string>
+    <string name="settings_link_author">作者</string>
+    <string name="settings_link_channel">Telegram 频道</string>
     <string name="settings_about_footer">GC Tune %1$s</string>
 
     <!-- Common Sub-screens -->

@@ -37,8 +37,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -91,6 +94,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1062,6 +1066,7 @@ private fun AppSettingsTab(
     callbacks: MainShellCallbacks,
 ) {
     val cs = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     var showLangDialog by remember { mutableStateOf(false) }
     val activeLangName = APP_LANGUAGES.firstOrNull { it.code == state.currentLang }?.nativeName
         ?: stringResource(R.string.settings_lang_auto)
@@ -1239,6 +1244,30 @@ private fun AppSettingsTab(
                         Text(stringResource(R.string.common_close))
                     }
                 },
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SettingsActionItem(
+                shape = segmentedCardShape(0, 3),
+                icon = Icons.Rounded.Code,
+                title = stringResource(R.string.settings_link_github),
+                subtitle = "github.com/Bebrazui/GC-Tune",
+                onClick = { runCatching { uriHandler.openUri("https://github.com/Bebrazui/GC-Tune") } },
+            )
+            SettingsActionItem(
+                shape = segmentedCardShape(1, 3),
+                icon = Icons.Rounded.Person,
+                title = stringResource(R.string.settings_link_author),
+                subtitle = "@Qxora",
+                onClick = { runCatching { uriHandler.openUri("https://t.me/Qxora") } },
+            )
+            SettingsActionItem(
+                shape = segmentedCardShape(2, 3),
+                icon = Icons.Rounded.Campaign,
+                title = stringResource(R.string.settings_link_channel),
+                subtitle = "@GCTune",
+                onClick = { runCatching { uriHandler.openUri("https://t.me/GCTune") } },
             )
         }
 
