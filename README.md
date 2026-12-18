@@ -43,7 +43,7 @@ Replace Chinese BlueLM Copilot on the nav bar with Gemini (or any assistant), re
 
 ## Compatibility
 
-**Confirmed working devices:** `vivo X200 Pro (CN)`, `vivo X300 Pro (CN)`, `vivo X500`, `iQOO Neo 10 (CN)`, `iQOO Neo 10R`, `iQOO Neo 11`, `iQOO Neo9S Pro+`.
+**Confirmed working devices:** `vivo X200 Pro (CN)`, `vivo X300`, `vivo X300 Pro (CN)`, `vivo X300 Ultra`, `vivo X500`, `iQOO Neo 10 (CN / Global)`, `iQOO Neo 10R`, `iQOO Neo 11`, `iQOO Neo9S Pro+`.
 
 > **Important:** Compatibility depends heavily on your **OS version (OriginOS / Funtouch OS)** and **Game Cube build**, not only on the phone model. The same model may work or fail depending on the installed firmware/security patch.
 

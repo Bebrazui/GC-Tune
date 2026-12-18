@@ -43,7 +43,7 @@
 
 ## Совместимость
 
-**Проверенные устройства:** `vivo X200 Pro (CN)`, `vivo X300 Pro (CN)`, `vivo X500`, `iQOO Neo 10 (CN)`, `iQOO Neo 10R`, `iQOO Neo 11`, `iQOO Neo9S Pro+`.
+**Проверенные устройства:** `vivo X200 Pro (CN)`, `vivo X300`, `vivo X300 Pro (CN)`, `vivo X300 Ultra`, `vivo X500`, `iQOO Neo 10 (CN / Global)`, `iQOO Neo 10R`, `iQOO Neo 11`, `iQOO Neo9S Pro+`.
 
 > **Важно:** Совместимость сильно зависит от **версии ОС (OriginOS / Funtouch OS)** и конкретной **сборки Game Cube**, а не только от модели телефона. Одна и та же модель может работать или нет в зависимости от версии прошивки.
 
