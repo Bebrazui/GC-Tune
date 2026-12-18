@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GC Tune</string>
+    <string name="perm_uid1000_label">GC Tune uid 1000 API</string>
+    <string name="perm_uid1000_desc">允许应用通过 GC Tune 的 uid 1000 通道执行命令。</string>
+    <string name="a11y_autostart_desc">基础模式：仅用于自启动与后台保活。扩展手势需在“更多”中单独开启。</string>
+
+    <!-- Navigation -->
+    <string name="nav_console">控制台</string>
+    <string name="nav_customize">个性化</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- Setup -->
+    <string name="setup_title">连接通道</string>
+    <string name="setup_subtitle">将 GC Tune 添加到游戏魔盒的“支持的游戏”以启用 uid 1000 通道。</string>
+    <string name="setup_step_1">打开游戏魔盒中的“支持的游戏”</string>
+    <string name="setup_step_2">在列表中找到 GC Tune 并开启开关</string>
+    <string name="setup_step_3">返回此页面并测试通道</string>
+    <string name="setup_open_gamecube">打开游戏魔盒</string>
+    <string name="setup_continue">进入应用</string>
+    <string name="setup_skip">跳过</string>
+
+    <!-- Device Compatibility Banner -->
+    <string name="compat_title_ready">设备受支持</string>
+    <string name="compat_sub_ready">uid 1000 通道已激活</string>
+    <string name="compat_title_unverified">需要测试通道</string>
+    <string name="compat_sub_unverified">点击“测试”，拉出游戏侧边栏并点击性能/帧率面板</string>
+    <string name="compat_title_checking">正在测试通道…</string>
+    <string name="compat_sub_checking">请拉出游戏侧边栏并点击性能/帧率面板</string>
+    <string name="compat_title_unsupported">设备不受支持</string>
+    <string name="compat_sub_patched">侧边栏无响应。请在游戏魔盒中打开帧率面板，或该系统已修复漏洞。</string>
+    <string name="compat_sub_no_gamecube">未安装游戏魔盒</string>
+    <string name="compat_sub_not_uid1000">游戏魔盒运行在 uid %1$d 而非 1000</string>
+    <string name="compat_title_add_game">添加到游戏列表</string>
+    <string name="compat_sub_add_game">请在“支持的游戏”中开启 GC Tune</string>
+
+    <string name="compat_row_device">设备</string>
+    <string name="compat_row_gamecube">游戏魔盒</string>
+    <string name="compat_row_gamecube_missing">未安装</string>
+    <string name="compat_row_gamecube_fmt">v%1$s (uid %2$d)</string>
+    <string name="compat_row_channel">通道</string>
+    <string name="compat_channel_daemon">守护进程运行中</string>
+    <string name="compat_channel_game">游戏模式中</string>
+    <string name="compat_channel_idle">未激活</string>
+    <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_state_ok">已授权</string>
+    <string name="compat_state_no">未授权</string>
+    <string name="compat_btn_test">测试</string>
+    <string name="compat_btn_testing">测试中…</string>
+    <string name="compat_btn_add_game">游戏列表</string>
+
+    <!-- Console -->
+    <string name="console_title">控制台</string>
+    <string name="console_hint">输入 shell 命令…</string>
+    <string name="console_run">执行</string>
+    <string name="console_stop">停止</string>
+    <string name="console_paste">粘贴</string>
+    <string name="console_import">导入</string>
+    <string name="console_clear">清空</string>
+    <string name="console_empty">暂无命令记录。</string>
+    <string name="console_waiting">等待响应，请拉出游戏侧边栏并打开性能面板。</string>
+    <string name="console_no_output">(无输出)</string>
+    <string name="console_failed">uid 1000 无响应</string>
+
+    <!-- Customization Hub -->
+    <string name="custom_title">个性化</string>
+    <string name="custom_theme_title">主题</string>
+    <string name="custom_theme_sub">安装和修补 .itz 主题</string>
+    <string name="custom_settings_title">系统设置</string>
+    <string name="custom_settings_sub">配色、关于手机图片与文本</string>
+    <string name="custom_icons_title">图标</string>
+    <string name="custom_icons_sub">图标着⾊与图标包</string>
+    <string name="custom_fonts_title">字体</string>
+    <string name="custom_fonts_sub">安装系统 .ttf 字体</string>
+    <string name="custom_misc_title">更多</string>
+    <string name="custom_misc_sub">后台保活、语音助手、系统微调与 ADB 桥接</string>
+
+    <!-- App Settings -->
+    <string name="settings_title">设置</string>
+    <string name="settings_require_game_title">需要游戏模式</string>
+    <string name="settings_require_game_sub">不在游戏列表时阻止发送命令</string>
+    <string name="settings_daemon_title">后台 uid 1000 守护进程</string>
+    <string name="settings_daemon_sub">首次触发侧边栏后保持本地端口常驻</string>
+    <string name="settings_timeout_title">命令超时</string>
+    <string name="settings_timeout_sub">等待通道响应时间，5 至 90 秒</string>
+    <string name="settings_timeout_value">%1$d 秒</string>
+    <string name="settings_supported_games">支持的游戏</string>
+    <string name="settings_supported_games_sub">打开游戏魔盒应用列表</string>
+    <string name="settings_rerun_setup">初始向导</string>
+    <string name="settings_rerun_setup_sub">重新显示连接通道页面</string>
+    <string name="settings_lang_title">语言</string>
+    <string name="settings_lang_auto">跟随系统</string>
+    <string name="lang_picker_title">选择语言</string>
+    <string name="lang_picker_sub">稍后可在设置中随时更改界面语言</string>
+    <string name="settings_about_footer">GC Tune %1$s</string>
+
+    <!-- Common Sub-screens -->
+    <string name="common_back">返回</string>
+    <string name="common_apply">应用</string>
+    <string name="common_reset">重置</string>
+    <string name="common_close">关闭</string>
+    <string name="common_choose">选择</string>
+    <string name="common_file_none">未选择文件</string>
+    <string name="common_open_game_hint_title">请打开游戏侧边栏</string>
+    <string name="common_open_game_hint_body">拉出游戏侧边栏并点击性能/帧率面板，命令将自动执行。</string>
+    <string name="common_hex_label">HEX</string>
+
+    <!-- Theme Screen -->
+    <string name="theme_title">主题</string>
+    <string name="theme_file_section">主题文件 .itz</string>
+    <string name="theme_pick_btn">选择 .itz</string>
+    <string name="theme_install_btn">安装并打开 i 主题</string>
+    <string name="theme_status_idle">选择 .itz 文件后点击安装。</string>
+    <string name="theme_note">副本保存在 Download/gctune。</string>
+
+    <!-- Font Screen -->
+    <string name="font_title">字体</string>
+    <string name="font_file_section">字体文件 .ttf</string>
+    <string name="font_pick_btn">选择 .ttf</string>
+    <string name="font_install_btn">安装并打开 i 主题</string>
+    <string name="font_status_idle">选择 .ttf 文件后点击安装。</string>
+    <string name="font_note">替换 /data/vfonts 中的字体，替换前自动创建 .bak 备份。</string>
+
+    <!-- Icons Screen -->
+    <string name="icons_title">图标</string>
+    <string name="icons_preview">预览</string>
+    <string name="icons_source">图标来源</string>
+    <string name="icons_source_system">系统默认图标</string>
+    <string name="icons_pick_pack">图标包</string>
+    <string name="icons_color_section">着色颜色</string>
+    <string name="icons_monet_title">壁纸取色 (Monet)</string>
+    <string name="icons_monet_sub">自动提取当前壁纸主色</string>
+    <string name="icons_tuning_section">精细调节</string>
+    <string name="icons_desat">去饱和度</string>
+    <string name="icons_lighten">提亮</string>
+    <string name="icons_strength">着色强度</string>
+    <string name="icons_reset_tuning">重置调节</string>
+    <string name="icons_layers_section">背景与形状</string>
+    <string name="icons_layers_title">分离背景与前景层</string>
+    <string name="icons_layers_sub">自定义底色和图标缩放比例</string>
+    <string name="icons_bg_color">背景颜色</string>
+    <string name="icons_scale">图标大小</string>
+    <string name="icons_shape_title">图标形状</string>
+    <string name="icons_shape_sub">35 种 Material 3 Expressive 形状</string>
+    <string name="icons_shape_dialog_title">选择形状</string>
+    <string name="icons_apply_btn">着色并应用</string>
+    <string name="icons_status_idle">选择颜色后点击“着色并应用”。</string>
+    <string name="icons_note">支持 ADW 和 Nova 图标包。</string>
+
+    <!-- Settings Theme Screen -->
+    <string name="st_title">系统设置</string>
+    <string name="st_tab_colors">配色</string>
+    <string name="st_tab_about">关于手机</string>
+    <string name="st_tab_texts">文本</string>
+    <string name="st_before">修改前</string>
+    <string name="st_after">修改后</string>
+    <string name="st_accent_preview">系统设置强调色</string>
+    <string name="st_accent_sub">开关、按钮与滑块颜色</string>
+    <string name="st_monet_title">壁纸取色</string>
+    <string name="st_monet_sub">关闭后可手动调色</string>
+    <string name="st_hue">色相</string>
+    <string name="st_sat">饱和度</string>
+    <string name="st_val">亮度</string>
+    <string name="st_tint_bg_title">着色背景和卡片</string>
+    <string name="st_tint_bg_sub">为页面背景和列表卡片着色</string>
+    <string name="st_tint_text_title">着色标题和图标</string>
+    <string name="st_tint_text_sub">为分类标题与箭头着色</string>
+    <string name="st_apply_color">应用配色</string>
+    <string name="st_status_idle">选择颜色后点击“应用配色”。</string>
+    <string name="st_about_photo_section">“关于手机”卡片图片</string>
+    <string name="st_about_photo_sub">替换卡片中的 OriginOS 标志图片</string>
+    <string name="st_pick_photo">选择图片</string>
+    <string name="st_install_photo">安装</string>
+    <string name="st_photo_idle">自动裁剪为 1248x824。</string>
+    <string name="st_about_strings_section">“关于手机”文本</string>
+    <string name="st_about_strings_sub">留空则保持系统默认</string>
+    <string name="st_field_device_name">设备名称</string>
+    <string name="st_field_device_label">设备名称标题</string>
+    <string name="st_field_chip_label">处理器行标题</string>
+    <string name="st_field_display_label">显示芯片标签</string>
+    <string name="st_apply_strings">应用文本</string>
+    <string name="st_search_section">搜索与替换设置文本</string>
+    <string name="st_search_sub">按当前文本或资源名搜索 Settings.apk</string>
+    <string name="st_search_hint">Wi-Fi、蓝牙、飞行模式…</string>
+    <string name="st_bulk_replace">批量查找替换</string>
+    <string name="st_apply_custom_strings">应用替换</string>
+    <string name="st_reset_custom_strings">全部重置</string>
+    <string name="st_preset_section">导出与导入预设</string>
+    <string name="st_preset_sub">将配色、壁纸取色和文本替换保存为 JSON</string>
+    <string name="st_export_json">导出 JSON</string>
+    <string name="st_import_json">导入 JSON</string>
+
+    <!-- Misc Screen -->
+    <string name="misc_title">更多</string>
+    <string name="misc_guard_section">后台保护</string>
+    <string name="misc_guard_sub">加入 Doze 白名单并允许无限制后台运行</string>
+    <string name="misc_target_fmt">目标：%1$s</string>
+    <string name="misc_pick_app">选择应用</string>
+    <string name="misc_freeze_app">冻结</string>
+    <string name="misc_keep_alive">常驻后台服务</string>
+    <string name="misc_bridge_section">ADB 桥接</string>
+    <string name="misc_bridge_title">ADB 命令通道</string>
+    <string name="misc_bridge_sub">仅限 adb shell 与 root 调用</string>
+    <string name="misc_copy_cmds">复制命令</string>
+    <string name="misc_a11y_section">扩展无障碍</string>
+    <string name="misc_a11y_title">屏幕读取与手势</string>
+    <string name="misc_a11y_sub">关闭时仅用于开机自启动</string>
+    <string name="misc_assist_section">系统语音助手</string>
+    <string name="misc_pick_assist">选择助手</string>
+    <string name="misc_nav_assist">长按底部导航条启动助手</string>
+    <string name="misc_copilot_off">关闭导航条上的蓝心小V</string>
+    <string name="misc_tweaks_section">系统微调</string>
+    <string name="misc_safe_vol_title">关闭耳机高音量提示</string>
+    <string name="misc_safe_vol_sub">禁用安全音量弹窗限制</string>
+    <string name="misc_unplug_title">拔出充电器不亮屏</string>
+    <string name="misc_unplug_sub">重启设备后生效</string>
+    <string name="misc_headsup_title">悬浮通知显示时长</string>
+    <string name="misc_headsup_stock">5 秒 (默认)</string>
+    <string name="misc_apply_tweaks">应用微调</string>
+</resources>

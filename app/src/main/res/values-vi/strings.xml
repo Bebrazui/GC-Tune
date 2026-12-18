@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GC Tune</string>
+    <string name="perm_uid1000_label">GC Tune uid 1000 API</string>
+    <string name="perm_uid1000_desc">Cho phép ứng dụng chạy lệnh qua cầu nối uid 1000 của GC Tune.</string>
+    <string name="a11y_autostart_desc">Chế độ cơ bản: chỉ tự khởi động và giữ GC Tune chạy nền. Cử chỉ mở rộng bật riêng trong mục Khác.</string>
+
+    <!-- Navigation -->
+    <string name="nav_console">Bảng lệnh</string>
+    <string name="nav_customize">Tùy biến</string>
+    <string name="nav_settings">Cài đặt</string>
+
+    <!-- Setup -->
+    <string name="setup_title">Kết nối kênh</string>
+    <string name="setup_subtitle">Thêm GC Tune vào Trò chơi được hỗ trợ trong Game Cube để mở quyền uid 1000.</string>
+    <string name="setup_step_1">Mở Trò chơi được hỗ trợ trong Game Cube</string>
+    <string name="setup_step_2">Bật công tắc bên cạnh GC Tune</string>
+    <string name="setup_step_3">Quay lại đây và kiểm tra kênh</string>
+    <string name="setup_open_gamecube">Mở Game Cube</string>
+    <string name="setup_continue">Vào ứng dụng</string>
+    <string name="setup_skip">Bỏ qua</string>
+
+    <!-- Device Compatibility Banner -->
+    <string name="compat_title_ready">Thiết bị được hỗ trợ</string>
+    <string name="compat_sub_ready">Kênh uid 1000 đang hoạt động</string>
+    <string name="compat_title_unverified">Cần kiểm tra kênh</string>
+    <string name="compat_sub_unverified">Nhấn Kiểm tra, kéo thanh bên Game Cube và mở bảng FPS</string>
+    <string name="compat_title_checking">Đang kiểm tra kênh…</string>
+    <string name="compat_sub_checking">Kéo thanh bên Game Cube và mở bảng FPS</string>
+    <string name="compat_title_unsupported">Thiết bị không được hỗ trợ</string>
+    <string name="compat_sub_patched">Không có phản hồi. Hãy bật bảng FPS trong Game Cube hoặc bản ROM đã vá lỗi.</string>
+    <string name="compat_sub_no_gamecube">Chưa cài đặt Game Cube</string>
+    <string name="compat_sub_not_uid1000">Game Cube chạy với uid %1$d thay vì 1000</string>
+    <string name="compat_title_add_game">Thêm vào danh sách game</string>
+    <string name="compat_sub_add_game">Bật GC Tune trong Trò chơi được hỗ trợ</string>
+
+    <string name="compat_row_device">Thiết bị</string>
+    <string name="compat_row_gamecube">Game Cube</string>
+    <string name="compat_row_gamecube_missing">Chưa cài đặt</string>
+    <string name="compat_row_gamecube_fmt">v%1$s (uid %2$d)</string>
+    <string name="compat_row_channel">Kênh</string>
+    <string name="compat_channel_daemon">Daemon đang chạy</string>
+    <string name="compat_channel_game">Đang ở chế độ game</string>
+    <string name="compat_channel_idle">Không hoạt động</string>
+    <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_state_ok">Đã cấp</string>
+    <string name="compat_state_no">Chưa có</string>
+    <string name="compat_btn_test">Kiểm tra</string>
+    <string name="compat_btn_testing">Đang kiểm tra…</string>
+    <string name="compat_btn_add_game">Danh sách game</string>
+
+    <!-- Console -->
+    <string name="console_title">Bảng lệnh</string>
+    <string name="console_hint">Nhập lệnh shell…</string>
+    <string name="console_run">Chạy</string>
+    <string name="console_stop">Dừng</string>
+    <string name="console_paste">Dán</string>
+    <string name="console_import">Nhập tệp</string>
+    <string name="console_clear">Xóa</string>
+    <string name="console_empty">Chưa có lịch sử lệnh.</string>
+    <string name="console_waiting">Đang chờ phản hồi. Hãy kéo thanh bên Game Cube và mở bảng FPS.</string>
+    <string name="console_no_output">(không có đầu ra)</string>
+    <string name="console_failed">Không có phản hồi từ uid 1000</string>
+
+    <!-- Customization Hub -->
+    <string name="custom_title">Tùy biến</string>
+    <string name="custom_theme_title">Chủ đề</string>
+    <string name="custom_theme_sub">Cài đặt và vá tệp .itz</string>
+    <string name="custom_settings_title">Cài đặt hệ thống</string>
+    <string name="custom_settings_sub">Màu sắc, ảnh và chữ Giới thiệu điện thoại</string>
+    <string name="custom_icons_title">Biểu tượng</string>
+    <string name="custom_icons_sub">Đổi màu và áp dụng gói biểu tượng</string>
+    <string name="custom_fonts_title">Phông chữ</string>
+    <string name="custom_fonts_sub">Cài đặt phông chữ hệ thống .ttf</string>
+    <string name="custom_misc_title">Khác</string>
+    <string name="custom_misc_sub">Giữ chạy nền, trợ lý, tinh chỉnh hệ thống và cầu ADB</string>
+
+    <!-- App Settings -->
+    <string name="settings_title">Cài đặt</string>
+    <string name="settings_require_game_title">Yêu cầu chế độ game</string>
+    <string name="settings_require_game_sub">Chặn chạy lệnh khi chưa thêm vào danh sách game</string>
+    <string name="settings_daemon_title">Daemon chạy nền uid 1000</string>
+    <string name="settings_daemon_sub">Giữ cổng cục bộ hoạt động sau lần mở thanh bên đầu tiên</string>
+    <string name="settings_timeout_title">Thời gian chờ lệnh</string>
+    <string name="settings_timeout_sub">Thời gian chờ phản hồi, từ 5 đến 90 giây</string>
+    <string name="settings_timeout_value">%1$d giây</string>
+    <string name="settings_supported_games">Trò chơi được hỗ trợ</string>
+    <string name="settings_supported_games_sub">Mở danh sách game trong Game Cube</string>
+    <string name="settings_rerun_setup">Thiết lập ban đầu</string>
+    <string name="settings_rerun_setup_sub">Mở lại màn hình kết nối kênh</string>
+    <string name="settings_lang_title">Ngôn ngữ</string>
+    <string name="settings_lang_auto">Mặc định hệ thống</string>
+    <string name="lang_picker_title">Chọn ngôn ngữ</string>
+    <string name="lang_picker_sub">Bạn có thể đổi ngôn ngữ giao diện sau trong Cài đặt</string>
+    <string name="settings_about_footer">GC Tune %1$s</string>
+
+    <!-- Common Sub-screens -->
+    <string name="common_back">Quay lại</string>
+    <string name="common_apply">Áp dụng</string>
+    <string name="common_reset">Đặt lại</string>
+    <string name="common_close">Đóng</string>
+    <string name="common_choose">Chọn</string>
+    <string name="common_file_none">Chưa chọn tệp</string>
+    <string name="common_open_game_hint_title">Mở thanh bên Game Cube</string>
+    <string name="common_open_game_hint_body">Kéo thanh bên Game Cube và nhấn bảng hiệu năng (FPS) để tự chạy lệnh.</string>
+    <string name="common_hex_label">HEX</string>
+
+    <!-- Theme Screen -->
+    <string name="theme_title">Chủ đề</string>
+    <string name="theme_file_section">Tệp chủ đề .itz</string>
+    <string name="theme_pick_btn">Chọn .itz</string>
+    <string name="theme_install_btn">Cài đặt và mở iTheme</string>
+    <string name="theme_status_idle">Chọn tệp .itz rồi nhấn Cài đặt.</string>
+    <string name="theme_note">Bản sao lưu tại Download/gctune.</string>
+
+    <!-- Font Screen -->
+    <string name="font_title">Phông chữ</string>
+    <string name="font_file_section">Tệp phông chữ .ttf</string>
+    <string name="font_pick_btn">Chọn .ttf</string>
+    <string name="font_install_btn">Cài đặt và mở iTheme</string>
+    <string name="font_status_idle">Chọn tệp .ttf rồi nhấn Cài đặt.</string>
+    <string name="font_note">Thay thế trong /data/vfonts và tự tạo bản sao lưu .bak.</string>
+
+    <!-- Icons Screen -->
+    <string name="icons_title">Biểu tượng</string>
+    <string name="icons_preview">Xem trước</string>
+    <string name="icons_source">Nguồn biểu tượng</string>
+    <string name="icons_source_system">Biểu tượng hệ thống</string>
+    <string name="icons_pick_pack">Gói</string>
+    <string name="icons_color_section">Màu phủ</string>
+    <string name="icons_monet_title">Monet theo hình nền</string>
+    <string name="icons_monet_sub">Tự lấy màu chủ đạo từ hình nền hiện tại</string>
+    <string name="icons_tuning_section">Tinh chỉnh</string>
+    <string name="icons_desat">Giảm bão hòa</string>
+    <string name="icons_lighten">Làm sáng</string>
+    <string name="icons_strength">Cường độ màu</string>
+    <string name="icons_reset_tuning">Đặt lại tinh chỉnh</string>
+    <string name="icons_layers_section">Nền và hình dạng</string>
+    <string name="icons_layers_title">Tách lớp nền và biểu tượng</string>
+    <string name="icons_layers_sub">Tùy chỉnh màu nền và kích thước biểu tượng</string>
+    <string name="icons_bg_color">Màu nền</string>
+    <string name="icons_scale">Kích thước biểu tượng</string>
+    <string name="icons_shape_title">Hình dạng biểu tượng</string>
+    <string name="icons_shape_sub">35 hình dạng Material 3 Expressive</string>
+    <string name="icons_shape_dialog_title">Chọn hình dạng</string>
+    <string name="icons_apply_btn">Đổi màu và áp dụng</string>
+    <string name="icons_status_idle">Chọn màu và nhấn Đổi màu và áp dụng.</string>
+    <string name="icons_note">Hỗ trợ gói biểu tượng ADW và Nova.</string>
+
+    <!-- Settings Theme Screen -->
+    <string name="st_title">Cài đặt hệ thống</string>
+    <string name="st_tab_colors">Màu sắc</string>
+    <string name="st_tab_about">Giới thiệu</string>
+    <string name="st_tab_texts">Văn bản</string>
+    <string name="st_before">Trước</string>
+    <string name="st_after">Sau</string>
+    <string name="st_accent_preview">Màu nhấn Cài đặt hệ thống</string>
+    <string name="st_accent_sub">Công tắc, nút bấm và thanh trượt</string>
+    <string name="st_monet_title">Màu theo hình nền</string>
+    <string name="st_monet_sub">Tắt để chọn màu thủ công</string>
+    <string name="st_hue">Sắc độ</string>
+    <string name="st_sat">Độ bão hòa</string>
+    <string name="st_val">Độ sáng</string>
+    <string name="st_tint_bg_title">Phủ màu nền và thẻ</string>
+    <string name="st_tint_bg_sub">Tô màu nền màn hình và thẻ danh sách</string>
+    <string name="st_tint_text_title">Phủ màu tiêu đề và biểu tượng</string>
+    <string name="st_tint_text_sub">Tô màu nhãn mục và mũi tên</string>
+    <string name="st_apply_color">Áp dụng màu</string>
+    <string name="st_status_idle">Chọn màu và nhấn Áp dụng màu.</string>
+    <string name="st_about_photo_section">Ảnh trong Giới thiệu điện thoại</string>
+    <string name="st_about_photo_sub">Thay thế logo OriginOS bên trong thẻ</string>
+    <string name="st_pick_photo">Chọn ảnh</string>
+    <string name="st_install_photo">Cài đặt</string>
+    <string name="st_photo_idle">Tự điều chỉnh về 1248x824.</string>
+    <string name="st_about_strings_section">Nhãn trong Giới thiệu điện thoại</string>
+    <string name="st_about_strings_sub">Để trống để giữ giá trị gốc</string>
+    <string name="st_field_device_name">Tên thiết bị</string>
+    <string name="st_field_device_label">Tiêu đề tên thiết bị</string>
+    <string name="st_field_chip_label">Tiêu đề dòng Bộ xử lý</string>
+    <string name="st_field_display_label">Nhãn chip hiển thị</string>
+    <string name="st_apply_strings">Áp dụng nhãn</string>
+    <string name="st_search_section">Tìm và thay thế văn bản</string>
+    <string name="st_search_sub">Tìm theo chữ hiện tại hoặc tên tài nguyên trong Settings.apk</string>
+    <string name="st_search_hint">Wi-Fi, Bluetooth, Chế độ máy bay…</string>
+    <string name="st_bulk_replace">Tìm tất cả và thay thế</string>
+    <string name="st_apply_custom_strings">Áp dụng thay thế</string>
+    <string name="st_reset_custom_strings">Đặt lại tất cả</string>
+    <string name="st_preset_section">Xuất và nhập cấu hình</string>
+    <string name="st_preset_sub">Lưu màu sắc, Monet và bản dịch tùy chỉnh thành JSON</string>
+    <string name="st_export_json">Xuất JSON</string>
+    <string name="st_import_json">Nhập JSON</string>
+
+    <!-- Misc Screen -->
+    <string name="misc_title">Khác</string>
+    <string name="misc_guard_section">Bảo vệ chạy nền</string>
+    <string name="misc_guard_sub">Danh sách trắng Doze và chạy nền không giới hạn</string>
+    <string name="misc_target_fmt">Mục tiêu: %1$s</string>
+    <string name="misc_pick_app">Ứng dụng</string>
+    <string name="misc_freeze_app">Đóng băng</string>
+    <string name="misc_keep_alive">Dịch vụ giữ chạy nền</string>
+    <string name="misc_bridge_section">Cầu nối ADB</string>
+    <string name="misc_bridge_title">Lệnh qua ADB</string>
+    <string name="misc_bridge_sub">Chỉ cho phép adb shell và root</string>
+    <string name="misc_copy_cmds">Sao chép lệnh</string>
+    <string name="misc_a11y_section">Trợ năng mở rộng</string>
+    <string name="misc_a11y_title">Đọc màn hình và cử chỉ</string>
+    <string name="misc_a11y_sub">Khi tắt, dịch vụ chỉ tự khởi động cùng máy</string>
+    <string name="misc_assist_section">Trợ lý hệ thống</string>
+    <string name="misc_pick_assist">Chọn trợ lý</string>
+    <string name="misc_nav_assist">Giữ thanh điều hướng để mở trợ lý</string>
+    <string name="misc_copilot_off">Tắt BlueLM Copilot trên thanh điều hướng</string>
+    <string name="misc_tweaks_section">Tinh chỉnh hệ thống</string>
+    <string name="misc_safe_vol_title">Tắt cảnh báo âm lượng tai nghe</string>
+    <string name="misc_safe_vol_sub">Bỏ giới hạn âm lượng an toàn</string>
+    <string name="misc_unplug_title">Không sáng màn hình khi rút sạc</string>
+    <string name="misc_unplug_sub">Có hiệu lực sau khi khởi động lại</string>
+    <string name="misc_headsup_title">Thời gian hiện thông báo nổi</string>
+    <string name="misc_headsup_stock">5 giây (gốc)</string>
+    <string name="misc_apply_tweaks">Áp dụng tinh chỉnh</string>
+</resources>

@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GC Tune</string>
+    <string name="perm_uid1000_label">GC Tune uid 1000 API</string>
+    <string name="perm_uid1000_desc">Allows an app to run commands through the GC Tune uid 1000 bridge.</string>
+    <string name="a11y_autostart_desc">Basic mode: auto-start and background keep-alive only. Extended gestures are enabled separately in Misc.</string>
+
+    <!-- Navigation -->
+    <string name="nav_console">Console</string>
+    <string name="nav_customize">Customize</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Setup -->
+    <string name="setup_title">Connect channel</string>
+    <string name="setup_subtitle">Add GC Tune to Game Cube Supported Games to enable uid 1000 access.</string>
+    <string name="setup_step_1">Open Supported Games in Game Cube</string>
+    <string name="setup_step_2">Enable the switch next to GC Tune</string>
+    <string name="setup_step_3">Return here and test the channel</string>
+    <string name="setup_open_gamecube">Open Game Cube</string>
+    <string name="setup_continue">Open app</string>
+    <string name="setup_skip">Skip</string>
+
+    <!-- Device Compatibility Banner -->
+    <string name="compat_title_ready">Device supported</string>
+    <string name="compat_sub_ready">uid 1000 channel active</string>
+    <string name="compat_title_unverified">Test required</string>
+    <string name="compat_sub_unverified">Tap Test, pull the Game Cube sidebar and open FPS panel</string>
+    <string name="compat_title_checking">Testing channel…</string>
+    <string name="compat_sub_checking">Pull the Game Cube sidebar and open FPS panel</string>
+    <string name="compat_title_unsupported">Device not supported</string>
+    <string name="compat_sub_patched">No sidebar response. Enable FPS monitor in Game Cube or the firmware is patched.</string>
+    <string name="compat_sub_no_gamecube">Game Cube is not installed</string>
+    <string name="compat_sub_not_uid1000">Game Cube runs as uid %1$d instead of 1000</string>
+    <string name="compat_title_add_game">Add to game list</string>
+    <string name="compat_sub_add_game">Enable GC Tune in Supported Games</string>
+
+    <string name="compat_row_device">Device</string>
+    <string name="compat_row_gamecube">Game Cube</string>
+    <string name="compat_row_gamecube_missing">Not installed</string>
+    <string name="compat_row_gamecube_fmt">v%1$s (uid %2$d)</string>
+    <string name="compat_row_channel">Channel</string>
+    <string name="compat_channel_daemon">Daemon active</string>
+    <string name="compat_channel_game">In game mode</string>
+    <string name="compat_channel_idle">Idle</string>
+    <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_state_ok">Granted</string>
+    <string name="compat_state_no">Missing</string>
+    <string name="compat_btn_test">Test</string>
+    <string name="compat_btn_testing">Testing…</string>
+    <string name="compat_btn_add_game">Game list</string>
+
+    <!-- Console -->
+    <string name="console_title">Console</string>
+    <string name="console_hint">Enter shell command…</string>
+    <string name="console_run">Run</string>
+    <string name="console_stop">Stop</string>
+    <string name="console_paste">Paste</string>
+    <string name="console_import">Import</string>
+    <string name="console_clear">Clear</string>
+    <string name="console_empty">No commands yet.</string>
+    <string name="console_waiting">Waiting for response. Pull the Game Cube sidebar.</string>
+    <string name="console_no_output">(no output)</string>
+    <string name="console_failed">No response from uid 1000</string>
+
+    <!-- Customization Hub -->
+    <string name="custom_title">Customize</string>
+    <string name="custom_theme_title">Theme</string>
+    <string name="custom_theme_sub">Install and patch .itz themes</string>
+    <string name="custom_settings_title">System settings</string>
+    <string name="custom_settings_sub">Colors, About photo and texts, string search</string>
+    <string name="custom_icons_title">Icons</string>
+    <string name="custom_icons_sub">Recolor and apply icon packs</string>
+    <string name="custom_fonts_title">Fonts</string>
+    <string name="custom_fonts_sub">Install system .ttf fonts</string>
+    <string name="custom_misc_title">Misc</string>
+    <string name="custom_misc_sub">Background guard, assistant, system tweaks and ADB bridge</string>
+
+    <!-- App Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_require_game_title">Require game mode</string>
+    <string name="settings_require_game_sub">Block commands outside Supported Games</string>
+    <string name="settings_daemon_title">Background uid 1000 daemon</string>
+    <string name="settings_daemon_sub">Keeps the local socket alive after the first sidebar pull</string>
+    <string name="settings_timeout_title">Command timeout</string>
+    <string name="settings_timeout_sub">Response wait time, 5 to 90 sec</string>
+    <string name="settings_timeout_value">%1$ds</string>
+    <string name="settings_supported_games">Supported games</string>
+    <string name="settings_supported_games_sub">Open Game Cube game list</string>
+    <string name="settings_rerun_setup">Initial setup</string>
+    <string name="settings_rerun_setup_sub">Show the onboarding screen again</string>
+    <string name="settings_lang_title">Language</string>
+    <string name="settings_lang_auto">System default</string>
+    <string name="lang_picker_title">Choose language</string>
+    <string name="lang_picker_sub">You can change the interface language later in Settings</string>
+    <string name="settings_about_footer">GC Tune %1$s</string>
+
+    <!-- Common Sub-screens -->
+    <string name="common_back">Back</string>
+    <string name="common_apply">Apply</string>
+    <string name="common_reset">Reset</string>
+    <string name="common_close">Close</string>
+    <string name="common_choose">Choose</string>
+    <string name="common_file_none">No file selected</string>
+    <string name="common_open_game_hint_title">Open Game Cube sidebar</string>
+    <string name="common_open_game_hint_body">Pull the Game Cube sidebar and tap the performance (FPS) panel.</string>
+    <string name="common_hex_label">HEX</string>
+
+    <!-- Theme Screen -->
+    <string name="theme_title">Theme</string>
+    <string name="theme_file_section">Theme file .itz</string>
+    <string name="theme_pick_btn">Choose .itz</string>
+    <string name="theme_install_btn">Install and open iTheme</string>
+    <string name="theme_status_idle">Select an .itz file and tap Install.</string>
+    <string name="theme_note">Staged in Download/gctune.</string>
+
+    <!-- Font Screen -->
+    <string name="font_title">Fonts</string>
+    <string name="font_file_section">Font file .ttf</string>
+    <string name="font_pick_btn">Choose .ttf</string>
+    <string name="font_install_btn">Install and open iTheme</string>
+    <string name="font_status_idle">Select a .ttf file and tap Install.</string>
+    <string name="font_note">Installs into /data/vfonts with .bak backups.</string>
+
+    <!-- Icons Screen -->
+    <string name="icons_title">Icons</string>
+    <string name="icons_preview">Preview</string>
+    <string name="icons_source">Icon source</string>
+    <string name="icons_source_system">System icons</string>
+    <string name="icons_pick_pack">Pack</string>
+    <string name="icons_color_section">Tint color</string>
+    <string name="icons_monet_title">Wallpaper Monet</string>
+    <string name="icons_monet_sub">Extract primary color from current wallpaper</string>
+    <string name="icons_tuning_section">Fine tuning</string>
+    <string name="icons_desat">Desaturation</string>
+    <string name="icons_lighten">Lighten</string>
+    <string name="icons_strength">Tint strength</string>
+    <string name="icons_reset_tuning">Reset tuning</string>
+    <string name="icons_layers_section">Background and shape</string>
+    <string name="icons_layers_title">Split into layers</string>
+    <string name="icons_layers_sub">Custom background color and foreground scale</string>
+    <string name="icons_bg_color">Background color</string>
+    <string name="icons_scale">Icon size</string>
+    <string name="icons_shape_title">Icon shape</string>
+    <string name="icons_shape_sub">35 Material 3 Expressive shapes</string>
+    <string name="icons_shape_dialog_title">Choose shape</string>
+    <string name="icons_apply_btn">Recolor and apply</string>
+    <string name="icons_status_idle">Pick a color and tap Recolor and apply.</string>
+    <string name="icons_note">Supports ADW and Nova icon packs.</string>
+
+    <!-- Settings Theme Screen -->
+    <string name="st_title">System settings</string>
+    <string name="st_tab_colors">Colors</string>
+    <string name="st_tab_about">About</string>
+    <string name="st_tab_texts">Texts</string>
+    <string name="st_before">Before</string>
+    <string name="st_after">After</string>
+    <string name="st_accent_preview">System settings accent</string>
+    <string name="st_accent_sub">Switches, buttons and sliders</string>
+    <string name="st_monet_title">Wallpaper color</string>
+    <string name="st_monet_sub">Disable for manual color selection</string>
+    <string name="st_hue">Hue</string>
+    <string name="st_sat">Saturation</string>
+    <string name="st_val">Brightness</string>
+    <string name="st_tint_bg_title">Tint backgrounds and cards</string>
+    <string name="st_tint_bg_sub">Tints screen backgrounds and list cards</string>
+    <string name="st_tint_text_title">Tint titles and icons</string>
+    <string name="st_tint_text_sub">Tints section labels and chevrons</string>
+    <string name="st_apply_color">Apply color</string>
+    <string name="st_status_idle">Pick a color and tap Apply color.</string>
+    <string name="st_about_photo_section">About Phone photo</string>
+    <string name="st_about_photo_sub">Replaces the OriginOS logo inside the card</string>
+    <string name="st_pick_photo">Choose photo</string>
+    <string name="st_install_photo">Install</string>
+    <string name="st_photo_idle">Resized to 1248x824.</string>
+    <string name="st_about_strings_section">About Phone labels</string>
+    <string name="st_about_strings_sub">Leave empty to keep stock value</string>
+    <string name="st_field_device_name">Device name</string>
+    <string name="st_field_device_label">Device name label</string>
+    <string name="st_field_chip_label">Processor label</string>
+    <string name="st_field_display_label">Display chip label</string>
+    <string name="st_apply_strings">Apply labels</string>
+    <string name="st_search_section">Search and replace texts</string>
+    <string name="st_search_sub">Searches current text or resource name in Settings.apk</string>
+    <string name="st_search_hint">Wi-Fi, Bluetooth, Airplane mode…</string>
+    <string name="st_bulk_replace">Find all and replace</string>
+    <string name="st_apply_custom_strings">Apply replacements</string>
+    <string name="st_reset_custom_strings">Reset all</string>
+    <string name="st_preset_section">Export and import preset</string>
+    <string name="st_preset_sub">Saves colors, Monet, labels and text overrides to JSON</string>
+    <string name="st_export_json">Export JSON</string>
+    <string name="st_import_json">Import JSON</string>
+
+    <!-- Misc Screen -->
+    <string name="misc_title">Misc</string>
+    <string name="misc_guard_section">Background guard</string>
+    <string name="misc_guard_sub">Doze whitelist and unrestricted background run</string>
+    <string name="misc_target_fmt">Target: %1$s</string>
+    <string name="misc_pick_app">Apps</string>
+    <string name="misc_freeze_app">Freeze</string>
+    <string name="misc_keep_alive">Keep-alive service</string>
+    <string name="misc_bridge_section">ADB bridge</string>
+    <string name="misc_bridge_title">ADB commands</string>
+    <string name="misc_bridge_sub">Restricted to adb shell and root</string>
+    <string name="misc_copy_cmds">Copy commands</string>
+    <string name="misc_a11y_section">Extended access</string>
+    <string name="misc_a11y_title">Screen reading and gestures</string>
+    <string name="misc_a11y_sub">When off, service only handles boot auto-start</string>
+    <string name="misc_assist_section">System assistant</string>
+    <string name="misc_pick_assist">Choose assistant</string>
+    <string name="misc_nav_assist">Hold nav bar to launch assistant</string>
+    <string name="misc_copilot_off">Disable BlueLM Copilot on nav bar</string>
+    <string name="misc_tweaks_section">System tweaks</string>
+    <string name="misc_safe_vol_title">Disable headphone volume warning</string>
+    <string name="misc_safe_vol_sub">Turns off safe media volume popup</string>
+    <string name="misc_unplug_title">No screen wake on unplug</string>
+    <string name="misc_unplug_sub">Takes effect after reboot</string>
+    <string name="misc_headsup_title">Heads-up popup duration</string>
+    <string name="misc_headsup_stock">5s (stock)</string>
+    <string name="misc_apply_tweaks">Apply tweaks</string>
+</resources>

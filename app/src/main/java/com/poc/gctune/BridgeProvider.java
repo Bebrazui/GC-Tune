@@ -17,6 +17,7 @@ import android.util.Log;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -97,6 +98,10 @@ public class BridgeProvider extends ContentProvider {
             return out;
         }
 
+        if ("a11y".equals(method)) {
+            return a11yCall(arg);
+        }
+
         Bridge b = bridgeImpl;
         if (b == null) {
             if ("status".equals(method)) {
@@ -142,7 +147,49 @@ public class BridgeProvider extends ContentProvider {
         }
 
         out.putString("status", "unknown_method");
-        out.putString("msg", "методы: exec, status, ping");
+        out.putString("msg", "методы: exec, status, ping, a11y");
+        return out;
+    }
+
+    private Bundle a11yCall(String arg) {
+        Bundle out = new Bundle();
+        out.putString("status", "ok");
+        out.putBoolean("connected", AutoStartAccessibilityService.isConnected());
+        String a = arg == null ? "status" : arg.trim();
+        String low = a.toLowerCase(Locale.ROOT);
+        String res;
+        try {
+            if (low.isEmpty() || low.equals("status")) {
+                res = AutoStartAccessibilityService.status();
+            } else if (low.equals("dump")) {
+                res = AutoStartAccessibilityService.dumpScreen();
+            } else if (low.startsWith("global ")) {
+                res = AutoStartAccessibilityService.globalAction(a.substring(7).trim());
+            } else if (low.startsWith("click_text ")) {
+                res = AutoStartAccessibilityService.clickText(a.substring(11).trim());
+            } else if (low.startsWith("click_id ")) {
+                res = AutoStartAccessibilityService.clickId(a.substring(9).trim());
+            } else if (low.startsWith("find_text ")) {
+                res = AutoStartAccessibilityService.findText(a.substring(10).trim());
+            } else if (low.startsWith("click_xy ")) {
+                String[] p = a.substring(9).trim().split("\\s+");
+                if (p.length < 2) res = "USAGE click_xy X Y";
+                else res = AutoStartAccessibilityService.clickAt(
+                        Float.parseFloat(p[0]), Float.parseFloat(p[1]));
+            } else if (low.startsWith("swipe ")) {
+                String[] p = a.substring(6).trim().split("\\s+");
+                if (p.length < 4) res = "USAGE swipe X1 Y1 X2 Y2 [MS]";
+                else res = AutoStartAccessibilityService.swipe(
+                        Float.parseFloat(p[0]), Float.parseFloat(p[1]),
+                        Float.parseFloat(p[2]), Float.parseFloat(p[3]),
+                        p.length >= 5 ? Long.parseLong(p[4]) : 300L);
+            } else {
+                res = "UNKNOWN_ACTION";
+            }
+        } catch (Throwable t) {
+            res = "ERR " + t;
+        }
+        out.putString("out", res);
         return out;
     }
 

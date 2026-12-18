@@ -1,6 +1,220 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">GC Tune</string>
     <string name="perm_uid1000_label">GC Tune uid 1000 API</string>
     <string name="perm_uid1000_desc">Позволяет приложению выполнять команды через uid 1000 мост GC Tune.</string>
-    <string name="a11y_autostart_desc">Используется только для автозапуска и удержания GC Tune в фоне. Экран не читает.</string>
+    <string name="a11y_autostart_desc">Базовый режим: автозапуск и удержание GC Tune в фоне. Расширенные жесты включаются отдельно в разделе «Прочее».</string>
+
+    <!-- Navigation -->
+    <string name="nav_console">Консоль</string>
+    <string name="nav_customize">Кастомизация</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Setup -->
+    <string name="setup_title">Подключение канала</string>
+    <string name="setup_subtitle">Добавьте GC Tune в «Поддерживаемые игры» Game Cube для доступа к uid 1000.</string>
+    <string name="setup_step_1">Откройте «Поддерживаемые игры» в Game Cube</string>
+    <string name="setup_step_2">Включите тумблер напротив GC Tune</string>
+    <string name="setup_step_3">Вернитесь сюда и проверьте канал</string>
+    <string name="setup_open_gamecube">Открыть Game Cube</string>
+    <string name="setup_continue">Перейти в приложение</string>
+    <string name="setup_skip">Пропустить</string>
+
+    <!-- Device Compatibility Banner -->
+    <string name="compat_title_ready">Устройство поддерживается</string>
+    <string name="compat_sub_ready">Канал uid 1000 активен</string>
+    <string name="compat_title_unverified">Нужна проверка канала</string>
+    <string name="compat_sub_unverified">Нажмите «Проверить», откройте шторку Game Cube и панель FPS</string>
+    <string name="compat_title_checking">Проверка канала…</string>
+    <string name="compat_sub_checking">Откройте шторку Game Cube и панель FPS</string>
+    <string name="compat_title_unsupported">Устройство не поддерживается</string>
+    <string name="compat_sub_patched">Шторка не ответила. Включите показ FPS в Game Cube или уязвимость закрыта патчем.</string>
+    <string name="compat_sub_no_gamecube">Game Cube не установлен</string>
+    <string name="compat_sub_not_uid1000">Game Cube работает от uid %1$d вместо 1000</string>
+    <string name="compat_title_add_game">Добавьте в список игр</string>
+    <string name="compat_sub_add_game">Включите GC Tune в «Поддерживаемых играх»</string>
+
+    <string name="compat_row_device">Устройство</string>
+    <string name="compat_row_gamecube">Game Cube</string>
+    <string name="compat_row_gamecube_missing">Не установлен</string>
+    <string name="compat_row_gamecube_fmt">v%1$s (uid %2$d)</string>
+    <string name="compat_row_channel">Канал</string>
+    <string name="compat_channel_daemon">Демон активен</string>
+    <string name="compat_channel_game">В режиме игры</string>
+    <string name="compat_channel_idle">Не активен</string>
+    <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_state_ok">Выдано</string>
+    <string name="compat_state_no">Нет</string>
+    <string name="compat_btn_test">Проверить</string>
+    <string name="compat_btn_testing">Проверка…</string>
+    <string name="compat_btn_add_game">Список игр</string>
+
+    <!-- Console -->
+    <string name="console_title">Консоль</string>
+    <string name="console_hint">Введите команду shell…</string>
+    <string name="console_run">Выполнить</string>
+    <string name="console_stop">Стоп</string>
+    <string name="console_paste">Вставить</string>
+    <string name="console_import">Импорт</string>
+    <string name="console_clear">Очистить</string>
+    <string name="console_empty">История команд пуста.</string>
+    <string name="console_waiting">Ожидание ответа. Откройте шторку Game Cube.</string>
+    <string name="console_no_output">(без вывода)</string>
+    <string name="console_failed">Нет ответа от uid 1000</string>
+
+    <!-- Customization Hub -->
+    <string name="custom_title">Кастомизация</string>
+    <string name="custom_theme_title">Тема</string>
+    <string name="custom_theme_sub">Установка и патчинг .itz</string>
+    <string name="custom_settings_title">Системные настройки</string>
+    <string name="custom_settings_sub">Цвета, фото и тексты «О телефоне»</string>
+    <string name="custom_icons_title">Иконки</string>
+    <string name="custom_icons_sub">Перекраска и наборы иконок</string>
+    <string name="custom_fonts_title">Шрифты</string>
+    <string name="custom_fonts_sub">Установка системных .ttf шрифтов</string>
+    <string name="custom_misc_title">Прочее</string>
+    <string name="custom_misc_sub">Защита фона, ассистент, системные твики и ADB-мост</string>
+
+    <!-- App Settings -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_require_game_title">Требовать режим игры</string>
+    <string name="settings_require_game_sub">Блокировать запуск команд вне списка игр</string>
+    <string name="settings_daemon_title">Фоновый демон uid 1000</string>
+    <string name="settings_daemon_sub">Держит локальный сокет после первого запуска шторки</string>
+    <string name="settings_timeout_title">Таймаут команды</string>
+    <string name="settings_timeout_sub">Ожидание ответа от канала, от 5 до 90 сек</string>
+    <string name="settings_timeout_value">%1$d с</string>
+    <string name="settings_supported_games">Поддерживаемые игры</string>
+    <string name="settings_supported_games_sub">Открыть список игр в Game Cube</string>
+    <string name="settings_rerun_setup">Первичная настройка</string>
+    <string name="settings_rerun_setup_sub">Открыть экран подключения заново</string>
+    <string name="settings_lang_title">Язык</string>
+    <string name="settings_lang_auto">Системный</string>
+    <string name="lang_picker_title">Выберите язык</string>
+    <string name="lang_picker_sub">Язык интерфейса можно сменить позже в настройках</string>
+    <string name="settings_about_footer">GC Tune %1$s</string>
+
+    <!-- Common Sub-screens -->
+    <string name="common_back">Назад</string>
+    <string name="common_apply">Применить</string>
+    <string name="common_reset">Сбросить</string>
+    <string name="common_close">Закрыть</string>
+    <string name="common_choose">Выбрать</string>
+    <string name="common_file_none">Файл не выбран</string>
+    <string name="common_open_game_hint_title">Откройте шторку Game Cube</string>
+    <string name="common_open_game_hint_body">Откройте шторку Game Cube и нажмите на панель производительности (FPS).</string>
+    <string name="common_hex_label">HEX</string>
+
+    <!-- Theme Screen -->
+    <string name="theme_title">Тема</string>
+    <string name="theme_file_section">Файл темы .itz</string>
+    <string name="theme_pick_btn">Выбрать .itz</string>
+    <string name="theme_install_btn">Установить и открыть iTheme</string>
+    <string name="theme_status_idle">Выберите .itz и нажмите «Установить».</string>
+    <string name="theme_note">Копия сохраняется в Download/gctune.</string>
+
+    <!-- Font Screen -->
+    <string name="font_title">Шрифты</string>
+    <string name="font_file_section">Файл шрифта .ttf</string>
+    <string name="font_pick_btn">Выбрать .ttf</string>
+    <string name="font_install_btn">Установить и открыть iTheme</string>
+    <string name="font_status_idle">Выберите .ttf и нажмите «Установить».</string>
+    <string name="font_note">Замена в /data/vfonts. Перед установкой создаются бэкапы .bak.</string>
+
+    <!-- Icons Screen -->
+    <string name="icons_title">Иконки</string>
+    <string name="icons_preview">Предпросмотр</string>
+    <string name="icons_source">Источник иконок</string>
+    <string name="icons_source_system">Системные иконки</string>
+    <string name="icons_pick_pack">Пак</string>
+    <string name="icons_color_section">Цвет перекраски</string>
+    <string name="icons_monet_title">Monet из обоев</string>
+    <string name="icons_monet_sub">Брать основной цвет из текущих обоев</string>
+    <string name="icons_tuning_section">Тонкая настройка</string>
+    <string name="icons_desat">Обесцвечивание</string>
+    <string name="icons_lighten">Осветление</string>
+    <string name="icons_strength">Сила перекраски</string>
+    <string name="icons_reset_tuning">Сбросить настройки</string>
+    <string name="icons_layers_section">Фон и форма</string>
+    <string name="icons_layers_title">Разделять на слои</string>
+    <string name="icons_layers_sub">Отдельный цвет подложки и размер иконки</string>
+    <string name="icons_bg_color">Цвет фона</string>
+    <string name="icons_scale">Размер иконки</string>
+    <string name="icons_shape_title">Форма иконки</string>
+    <string name="icons_shape_sub">35 форм Material 3 Expressive</string>
+    <string name="icons_shape_dialog_title">Выберите форму</string>
+    <string name="icons_apply_btn">Перекрасить и применить</string>
+    <string name="icons_status_idle">Выберите цвет и нажмите «Перекрасить и применить».</string>
+    <string name="icons_note">Поддерживаются пакеты иконок ADW и Nova.</string>
+
+    <!-- Settings Theme Screen -->
+    <string name="st_title">Системные настройки</string>
+    <string name="st_tab_colors">Цвета</string>
+    <string name="st_tab_about">О телефоне</string>
+    <string name="st_tab_texts">Тексты</string>
+    <string name="st_before">До</string>
+    <string name="st_after">После</string>
+    <string name="st_accent_preview">Акцент системных настроек</string>
+    <string name="st_accent_sub">Тумблеры, кнопки и ползунки</string>
+    <string name="st_monet_title">Цвет из обоев</string>
+    <string name="st_monet_sub">Выключите для ручного выбора оттенка</string>
+    <string name="st_hue">Оттенок</string>
+    <string name="st_sat">Насыщенность</string>
+    <string name="st_val">Яркость</string>
+    <string name="st_tint_bg_title">Тонировать фон и карточки</string>
+    <string name="st_tint_bg_sub">Окрашивает фон экранов и карточки пунктов</string>
+    <string name="st_tint_text_title">Красить заголовки и иконки</string>
+    <string name="st_tint_text_sub">Подкрашивает текст разделов и стрелки</string>
+    <string name="st_apply_color">Перекрасить</string>
+    <string name="st_status_idle">Выберите цвет и нажмите «Перекрасить».</string>
+    <string name="st_about_photo_section">Фото в «О телефоне»</string>
+    <string name="st_about_photo_sub">Заменяет логотип OriginOS внутри карточки</string>
+    <string name="st_pick_photo">Выбрать фото</string>
+    <string name="st_install_photo">Установить</string>
+    <string name="st_photo_idle">Подгоняется под 1248x824.</string>
+    <string name="st_about_strings_section">Строки в «О телефоне»</string>
+    <string name="st_about_strings_sub">Пустое поле возвращает стоковое значение</string>
+    <string name="st_field_device_name">Название устройства</string>
+    <string name="st_field_device_label">Заголовок имени устройства</string>
+    <string name="st_field_chip_label">Заголовок строки «Процессор»</string>
+    <string name="st_field_display_label">Подпись дисплей-чипа</string>
+    <string name="st_apply_strings">Применить строки</string>
+    <string name="st_search_section">Поиск и замена текстов</string>
+    <string name="st_search_sub">Поиск по тексту или имени ресурса в Settings.apk</string>
+    <string name="st_search_hint">Wi-Fi, Bluetooth, Режим полета…</string>
+    <string name="st_bulk_replace">Найти все и заменить</string>
+    <string name="st_apply_custom_strings">Применить замены</string>
+    <string name="st_reset_custom_strings">Сбросить все</string>
+    <string name="st_preset_section">Экспорт и импорт пресета</string>
+    <string name="st_preset_sub">Сохраняет цвета, Monet, строки и текстовые замены в JSON</string>
+    <string name="st_export_json">Экспорт JSON</string>
+    <string name="st_import_json">Импорт JSON</string>
+
+    <!-- Misc Screen -->
+    <string name="misc_title">Прочее</string>
+    <string name="misc_guard_section">Защита фона</string>
+    <string name="misc_guard_sub">Белый список Doze и фоновая работа без ограничений</string>
+    <string name="misc_target_fmt">Цель: %1$s</string>
+    <string name="misc_pick_app">Приложения</string>
+    <string name="misc_freeze_app">Заморозить</string>
+    <string name="misc_keep_alive">Своя служба в фоне</string>
+    <string name="misc_bridge_section">ADB-мост</string>
+    <string name="misc_bridge_title">Команды по ADB</string>
+    <string name="misc_bridge_sub">Доступ только для adb shell и root</string>
+    <string name="misc_copy_cmds">Копировать команды</string>
+    <string name="misc_a11y_section">Расширенный доступ</string>
+    <string name="misc_a11y_title">Чтение экрана и жесты</string>
+    <string name="misc_a11y_sub">При выключении служба работает только на автозапуск</string>
+    <string name="misc_assist_section">Системный ассистент</string>
+    <string name="misc_pick_assist">Выбрать ассистента</string>
+    <string name="misc_nav_assist">Зажатие полоски запускает ассистента</string>
+    <string name="misc_copilot_off">Отключить BlueLM Copilot на полоске</string>
+    <string name="misc_tweaks_section">Системные твики</string>
+    <string name="misc_safe_vol_title">Убрать лимит громкости в наушниках</string>
+    <string name="misc_safe_vol_sub">Отключает предупреждение безопасной громкости</string>
+    <string name="misc_unplug_title">Не включать экран при снятии зарядки</string>
+    <string name="misc_unplug_sub">Подействует после перезагрузки</string>
+    <string name="misc_headsup_title">Время показа уведомлений</string>
+    <string name="misc_headsup_stock">5 с (сток)</string>
+    <string name="misc_apply_tweaks">Применить твики</string>
 </resources>

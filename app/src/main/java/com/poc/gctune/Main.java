@@ -53,8 +53,31 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.ComponentActivity;
+
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
+import com.poc.gctune.ui.CompatProbeState;
+import com.poc.gctune.ui.CompatSnapshot;
+import com.poc.gctune.ui.ComposeHosts;
+import com.poc.gctune.ui.ConsoleLogItem;
+import com.poc.gctune.ui.DeviceCompat;
+import com.poc.gctune.ui.FileInstallCallbacks;
+import com.poc.gctune.ui.FileInstallUiState;
+import com.poc.gctune.ui.IconShapeOption;
+import com.poc.gctune.ui.IconsCallbacks;
+import com.poc.gctune.ui.IconsUiState;
+import com.poc.gctune.ui.MainShellCallbacks;
+import com.poc.gctune.ui.MainUiState;
+import com.poc.gctune.ui.MiscCallbacks;
+import com.poc.gctune.ui.MiscUiState;
+import com.poc.gctune.ui.SettingsStringRowItem;
+import com.poc.gctune.ui.SettingsThemeCallbacks;
+import com.poc.gctune.ui.SettingsThemeUiState;
+import com.poc.gctune.ui.SubScreenHosts;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -83,7 +106,7 @@ import java.util.zip.ZipOutputStream;
  * encoded and parked in Settings.System (gc_tune_ack = "N|base64"), which the
  * poller decodes back into the console.
  */
-public class Main extends Activity {
+public class Main extends ComponentActivity {
 
     private static final String PKG = "com.poc.gctune";
     private static final String ACK_KEY = "gc_tune_ack";
@@ -144,8 +167,9 @@ public class Main extends Activity {
             + "echo $$ >$P 2>/dev/null;"
             // Write deduplicating wake handler (reads gc_tune_cmd only; ignores socket input).
             + "echo bj0kKHNldHRpbmdzIGdldCBzZWN1cmUgZ2NfdHVuZV9jbWQgMj4vZGV2L251bGwpO1sgLW4gIiRuIiBdJiZbICIkbiIgIT0gbnVsbCBdJiZ7IGw9JChjYXQgL2RhdGEvYmJrY29yZS90aGVtZS8uZ2N0dy5sYXN0IDI+L2Rldi9udWxsKTtbICIkbiIgIT0gIiRsIiBdJiZ7IHByaW50ZiAlcyAiJG4iID4vZGF0YS9iYmtjb3JlL3RoZW1lLy5nY3R3Lmxhc3QgMj4vZGV2L251bGw7c2ggLWMgIiRuIiA8L2Rldi9udWxsID4vZGV2L251bGwgMj4mMSAmIH07IH0K|base64 -d >$H 2>/dev/null;"
-            // Whitelist GC Tune in Doze battery whitelist on daemon startup
+            // Whitelist GC Tune in Doze and auto-grant WRITE_SECURE_SETTINGS as uid 1000
             + "cmd deviceidle whitelist +com.poc.gctune >/dev/null 2>&1;"
+            + "pm grant com.poc.gctune android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
             // Auto-start native nav-bar assistant monitor if enabled by user
@@ -214,6 +238,16 @@ public class Main extends Activity {
     private View shellPage, themePage, iconsPage, settingsPage, miscPage;
     private View customPage, fontPage, settingsThemePage;
     private View pasteBtn;
+    private MainUiState mainUiState;
+    private FileInstallUiState themeUiState;
+    private FileInstallUiState fontUiState;
+    private IconsUiState iconsUiState;
+    private SettingsThemeUiState stUiState;
+    private MiscUiState miscUiState;
+    private boolean compatRun = false;
+    private CompatProbeState compatProbeState = CompatProbeState.IDLE;
+    private String compatProbeOutput = "";
+    private ExecutorService compatExec;
     private final View[] navItems = new View[8];
     private final ImageView[] navIcons = new ImageView[7];
     private final TextView[] navLabels = new TextView[7];
@@ -231,8 +265,8 @@ public class Main extends Activity {
 
     // ----------------------------------------------------------- misc page
     private TextView miscKeepStatus, miscBridgeStatus, miscHardenStatus, miscHardenTarget;
-    private TextView miscAssistTarget, miscAssistStatus;
-    private MaterialSwitch keepSwitch, bridgeSwitch, targetSw;
+    private TextView miscAssistTarget, miscAssistStatus, miscA11yStatus;
+    private MaterialSwitch keepSwitch, bridgeSwitch, targetSw, a11yFullSwitch;
     private boolean miscRun = false;
     /** What the pending misc command does: harden | unharden | freeze | unfreeze. */
     private String miscAction = "harden";
@@ -420,6 +454,11 @@ public class Main extends Activity {
     };
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LocaleHelper.attach(newBase));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -429,6 +468,7 @@ public class Main extends Activity {
         h = new Handler(Looper.getMainLooper());
         cr = getContentResolver();
         prefs = getSharedPreferences("gctune_m3", MODE_PRIVATE);
+        compatExec = Executors.newSingleThreadExecutor();
 
         iconPlay = M3Icons.play(Ui.ACCENT, Ui.dp(this, 20));
         iconStop = M3Icons.stop(Ui.TEXT, Ui.dp(this, 18));
@@ -462,6 +502,12 @@ public class Main extends Activity {
         }
         setWinTitle(BENIGN_TITLE);
         refreshStatus();
+        if (sectionPage() == -1 && getIntent() != null
+                && getIntent().getBooleanExtra("run_compat_test", false)) {
+            h.postDelayed(new Runnable() {
+                @Override public void run() { runCompatProbe(); }
+            }, 350L);
+        }
     }
 
     @Override
@@ -488,33 +534,29 @@ public class Main extends Activity {
         if (hintPulse != null) hintPulse.cancel();
         if (fontHintPulse != null) fontHintPulse.cancel();
         if (dotPulse != null) dotPulse.cancel();
+        if (compatExec != null) compatExec.shutdownNow();
     }
 
     // ------------------------------------------------------------------ UI
     private void buildUi() {
         int section = sectionPage();
         if (section != -1) {
-            // Standalone section activity: only its own page, no nav/console.
+            // Standalone section activity: M3 Expressive Compose screens
             switch (section) {
                 case PAGE_THEME:
-                    themePage = buildThemePage();
-                    setContentView(themePage);
+                    mountComposeTheme();
                     break;
                 case PAGE_ICONS:
-                    iconsPage = buildIconsPage();
-                    setContentView(iconsPage);
+                    mountComposeIcons();
                     break;
                 case PAGE_MISC:
-                    miscPage = buildMiscPage();
-                    setContentView(miscPage);
+                    mountComposeMisc();
                     break;
                 case PAGE_FONT:
-                    fontPage = buildFontPage();
-                    setContentView(fontPage);
+                    mountComposeFont();
                     break;
                 case PAGE_SETTINGS_THEME:
-                    settingsThemePage = buildSettingsThemePage();
-                    setContentView(settingsThemePage);
+                    mountComposeSettingsTheme();
                     break;
                 default:
                     setContentView(new View(this));
@@ -522,39 +564,563 @@ public class Main extends Activity {
             return;
         }
 
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(Ui.BG);
+        mountComposeMainShell();
+    }
 
-        shellPage = buildShellPage();
-        customPage = buildCustomPage();
-        settingsPage = buildSettingsPage();
+    private void mountComposeTheme() {
+        themeUiState = new FileInstallUiState(getString(R.string.theme_status_idle));
+        SubScreenHosts.mountTheme(this, themeUiState, new FileInstallCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onPickFile() { pickThemeFile(); }
+            @Override public void onInstall() { runThemeInstall(); }
+        });
+    }
 
-        FrameLayout pages = new FrameLayout(this);
-        pages.addView(shellPage, new FrameLayout.LayoutParams(-1, -1));
-        pages.addView(customPage, new FrameLayout.LayoutParams(-1, -1));
-        pages.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
-        customPage.setVisibility(View.GONE);
-        settingsPage.setVisibility(View.GONE);
-        FrameLayout.LayoutParams pagesLp = new FrameLayout.LayoutParams(-1, -1);
-        pagesLp.bottomMargin = Ui.dp(this, NAV_H_DP);
-        frame.addView(pages, pagesLp);
+    private void mountComposeFont() {
+        fontUiState = new FileInstallUiState(getString(R.string.font_status_idle));
+        SubScreenHosts.mountFont(this, fontUiState, new FileInstallCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onPickFile() { pickFontFile(); }
+            @Override public void onInstall() { runFontInstall(); }
+        });
+    }
 
-        pasteBtn = pasteButton();
-        FrameLayout.LayoutParams pasteLp =
-                new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        pasteLp.rightMargin = Ui.dp(this, 20);
-        pasteLp.bottomMargin = Ui.dp(this, NAV_H_DP + 20);
-        frame.addView(pasteBtn, pasteLp);
+    private void mountComposeIcons() {
+        iconsColor = prefs.getInt("icons_color", iconsColor);
+        iconsDesat = prefs.getInt("icons_desat", iconsDesat);
+        iconsLighten = prefs.getInt("icons_lighten", iconsLighten);
+        iconsStrength = prefs.getInt("icons_strength", iconsStrength);
+        iconsPackPkg = prefs.getString("icons_pack", iconsPackPkg);
+        iconsPackLabel = prefs.getString("icons_pack_label", iconsPackLabel);
+        iconsBgEnabled = prefs.getBoolean("icons_bg", iconsBgEnabled);
+        iconsBgColor = prefs.getInt("icons_bg_color", iconsBgColor);
+        iconsMonetEnabled = prefs.getBoolean("icons_monet", iconsMonetEnabled);
+        if (iconsMonetEnabled) {
+            iconsColor = getMonetPrimaryColor();
+        }
+        iconsScale = prefs.getInt("icons_scale", iconsScale);
+        iconsFgScale = prefs.getInt("icons_fg_scale", iconsFgScale);
+        iconsRadius = prefs.getInt("icons_radius", iconsRadius);
+        iconsShape = prefs.getInt("icons_shape", iconsShape);
 
-        LinearLayout nav = navBar();
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        navLp.leftMargin = Ui.dp(this, 16);
-        navLp.rightMargin = Ui.dp(this, 16);
-        navLp.bottomMargin = Ui.dp(this, 14);
-        frame.addView(nav, navLp);
+        final String[] shapeNames = {
+                "Круг", "Квадрат", "Скошенный квадрат", "Арка",
+                "Веер", "Стрелка", "Полукруг", "Овал",
+                "Капсула", "Треугольник", "Ромб", "Ракушка",
+                "Пятигранник", "Кристалл", "Солнце", "Яркое солнце",
+                "Печенье 4", "Печенье 6", "Печенье 7", "Печенье 9",
+                "Печенье 12", "Привидение", "Клевер 4", "Клевер 8",
+                "Вспышка", "Мягкая вспышка", "Взрыв", "Мягкий взрыв",
+                "Цветок", "Облачко", "Пышный ромб", "Пиксельный круг",
+                "Пиксельный треугольник", "Булочка", "Сердце"
+        };
+        final int[] shapeIds = {
+                IconsTinter.SHAPE_M3_CIRCLE, IconsTinter.SHAPE_M3_SQUARE, IconsTinter.SHAPE_M3_SLANTED_SQUARE, IconsTinter.SHAPE_M3_ARCH,
+                IconsTinter.SHAPE_M3_FAN, IconsTinter.SHAPE_M3_ARROW, IconsTinter.SHAPE_M3_SEMI_CIRCLE, IconsTinter.SHAPE_M3_OVAL,
+                IconsTinter.SHAPE_M3_PILL, IconsTinter.SHAPE_M3_TRIANGLE, IconsTinter.SHAPE_M3_DIAMOND, IconsTinter.SHAPE_M3_CLAM_SHELL,
+                IconsTinter.SHAPE_M3_PENTAGON, IconsTinter.SHAPE_M3_GEM, IconsTinter.SHAPE_M3_SUNNY, IconsTinter.SHAPE_M3_VERY_SUNNY,
+                IconsTinter.SHAPE_M3_COOKIE_4, IconsTinter.SHAPE_M3_COOKIE_6, IconsTinter.SHAPE_M3_COOKIE_7, IconsTinter.SHAPE_M3_COOKIE_9,
+                IconsTinter.SHAPE_M3_COOKIE_12, IconsTinter.SHAPE_M3_GHOSTISH, IconsTinter.SHAPE_M3_CLOVER_4, IconsTinter.SHAPE_M3_CLOVER_8,
+                IconsTinter.SHAPE_M3_BURST, IconsTinter.SHAPE_M3_SOFT_BURST, IconsTinter.SHAPE_M3_BOOM, IconsTinter.SHAPE_M3_SOFT_BOOM,
+                IconsTinter.SHAPE_M3_FLOWER, IconsTinter.SHAPE_M3_PUFFY, IconsTinter.SHAPE_M3_PUFFY_DIAMOND, IconsTinter.SHAPE_M3_PIXEL_CIRCLE,
+                IconsTinter.SHAPE_M3_PIXEL_TRIANGLE, IconsTinter.SHAPE_M3_BUN, IconsTinter.SHAPE_M3_HEART
+        };
 
-        setContentView(frame);
-        switchPage(PAGE_SHELL);
+        iconsUiState = new IconsUiState();
+        iconsUiState.setSourceLabel(iconsPackPkg.isEmpty() ? "" : iconsPackLabel);
+        iconsUiState.setMonetEnabled(iconsMonetEnabled);
+        iconsUiState.setColorArgb(iconsColor);
+        iconsUiState.setHexText(String.format("#%06X", iconsColor & 0xFFFFFF));
+        iconsUiState.setDesat(iconsDesat);
+        iconsUiState.setLighten(iconsLighten);
+        iconsUiState.setStrength(iconsStrength);
+        iconsUiState.setBgEnabled(iconsBgEnabled);
+        iconsUiState.setBgColorArgb(iconsBgColor);
+        iconsUiState.setBgHexText(String.format("#%06X", iconsBgColor & 0xFFFFFF));
+        iconsUiState.setScale(iconsScale);
+        iconsUiState.setShapeId(iconsShape);
+        iconsUiState.setStatusText(getString(R.string.icons_status_idle));
+
+        int thumbPx = Ui.dp(this, 36);
+        List<IconShapeOption> opts = new ArrayList<>(shapeIds.length);
+        String curName = shapeNames[0];
+        for (int i = 0; i < shapeIds.length; i++) {
+            Bitmap tb = IconsTinter.generateShapeThumbnail(thumbPx, shapeIds[i], iconsRadius, Ui.ACCENT, 0xFFFFFFFF);
+            opts.add(new IconShapeOption(shapeIds[i], shapeNames[i], tb));
+            if (shapeIds[i] == iconsShape) curName = shapeNames[i];
+        }
+        iconsUiState.setShapeOptions(opts);
+        iconsUiState.setShapeName(curName);
+        iconsUiState.setShapeThumb(IconsTinter.generateShapeThumbnail(thumbPx, iconsShape, iconsRadius, Ui.ACCENT, 0xFFFFFFFF));
+
+        SubScreenHosts.mountIcons(this, iconsUiState, new IconsCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onChoosePack() { chooseIconPack(); }
+            @Override public void onToggleMonet(boolean enabled) {
+                iconsMonetEnabled = enabled;
+                iconsUiState.setMonetEnabled(enabled);
+                if (enabled) {
+                    setIconsColor(getMonetPrimaryColor());
+                }
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onSelectColor(int argb) {
+                setIconsColor(argb);
+                saveIconsPrefs();
+            }
+            @Override public void onHexChanged(String hex) {
+                iconsUiState.setHexText(hex);
+                try {
+                    setIconsColor(parseColor(hex));
+                    saveIconsPrefs();
+                } catch (Throwable ignored) {}
+            }
+            @Override public void onDesatChanged(int v) {
+                iconsDesat = v;
+                iconsUiState.setDesat(v);
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onLightenChanged(int v) {
+                iconsLighten = v;
+                iconsUiState.setLighten(v);
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onStrengthChanged(int v) {
+                iconsStrength = v;
+                iconsUiState.setStrength(v);
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onResetTuning() { resetIconsTuning(); }
+            @Override public void onToggleLayers(boolean enabled) {
+                iconsBgEnabled = enabled;
+                iconsUiState.setBgEnabled(enabled);
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onSelectBgColor(int argb) { setIconsBgColor(argb); }
+            @Override public void onBgHexChanged(String hex) {
+                iconsUiState.setBgHexText(hex);
+                try {
+                    iconsBgColor = parseColor(hex);
+                    iconsUiState.setBgColorArgb(iconsBgColor);
+                    saveIconsPrefs();
+                    refreshIconsPreview();
+                } catch (Throwable ignored) {}
+            }
+            @Override public void onScaleChanged(int v) {
+                iconsScale = v;
+                iconsUiState.setScale(v);
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onSelectShape(int shapeId, String shapeName) {
+                iconsShape = shapeId;
+                iconsUiState.setShapeId(shapeId);
+                iconsUiState.setShapeName(shapeName);
+                iconsUiState.setShapeThumb(IconsTinter.generateShapeThumbnail(Ui.dp(Main.this, 36), iconsShape, iconsRadius, Ui.ACCENT, 0xFFFFFFFF));
+                saveIconsPrefs();
+                refreshIconsPreview();
+            }
+            @Override public void onApply() { runIconsApply(); }
+        });
+
+        refreshIconsPreview();
+        if (!iconsPackPkg.isEmpty()) {
+            final String packPkg = iconsPackPkg;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    final int n = packLoader().load(packPkg);
+                    h.post(new Runnable() {
+                        @Override public void run() {
+                            if (n > 0) refreshIconsPreview();
+                        }
+                    });
+                }
+            }).start();
+        }
+    }
+
+    private void mountComposeSettingsTheme() {
+        stMonet = prefs.getBoolean("st_monet", true);
+        stTintBg = prefs.getBoolean("st_tint_bg", true);
+        stTintText = prefs.getBoolean("st_tint_text", true);
+        stColor = prefs.getInt("st_color", 0xFF3D7D56);
+        if (stMonet) stColor = getMonetPrimaryColor();
+
+        stUiState = new SettingsThemeUiState();
+        stUiState.setMonet(stMonet);
+        stUiState.setTintBg(stTintBg);
+        stUiState.setTintText(stTintText);
+        stUiState.setAccentArgb(stColor);
+        stUiState.setHexText(String.format("#%06X", stColor & 0xFFFFFF));
+        float[] hsv = new float[3];
+        Color.colorToHSV(stColor, hsv);
+        stUiState.setHue(hsv[0]);
+        stUiState.setSat(hsv[1] * 100f);
+        stUiState.setValue(Math.max(15f, hsv[2] * 100f));
+        stUiState.setColorStatus(getString(R.string.st_status_idle));
+        stUiState.setAboutPhotoStatus(getString(R.string.st_photo_idle));
+
+        if (prefs.getBoolean("about_img_active", false)) {
+            File savedPreview = new File(getFilesDir(), "about_card_active.png");
+            if (savedPreview.exists()) {
+                Bitmap b = BitmapFactory.decodeFile(savedPreview.getAbsolutePath());
+                if (b != null) stUiState.setAboutPhoto(b);
+            }
+        }
+        String curDevName = "";
+        try {
+            curDevName = Settings.Global.getString(cr, "vivo_user_define_device_name");
+            if (curDevName == null || curDevName.isEmpty()) {
+                curDevName = Settings.Global.getString(cr, "device_name");
+            }
+        } catch (Throwable ignored) {}
+        stUiState.setDevName(curDevName != null ? curDevName : "");
+        stUiState.setStrDevLabel(prefs.getString("about_str_device", ""));
+        stUiState.setStrChipLabel(prefs.getString("about_str_chip", ""));
+        stUiState.setStrDisplayLabel(prefs.getString("about_str_display", ""));
+
+        SubScreenHosts.mountSettingsTheme(this, stUiState, new SettingsThemeCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onToggleMonet(boolean enabled) {
+                stMonet = enabled;
+                stUiState.setMonet(enabled);
+                if (enabled) setSettingsThemeColor(getMonetPrimaryColor());
+                saveSettingsThemePrefs();
+            }
+            @Override public void onSelectColor(int argb) { setSettingsThemeColor(argb); }
+            @Override public void onHsvChanged(float hVal, float sVal, float vVal) {
+                stUiState.setHue(hVal);
+                stUiState.setSat(sVal);
+                stUiState.setValue(vVal);
+                int c = Color.HSVToColor(new float[]{hVal, sVal / 100f, vVal / 100f});
+                stSyncingColor = true;
+                setSettingsThemeColor(c);
+                stSyncingColor = false;
+            }
+            @Override public void onHexChanged(String hex) {
+                stUiState.setHexText(hex);
+                try { setSettingsThemeColor(parseColor(hex)); } catch (Throwable ignored) {}
+            }
+            @Override public void onToggleTintBg(boolean enabled) {
+                stTintBg = enabled;
+                stUiState.setTintBg(enabled);
+                saveSettingsThemePrefs();
+            }
+            @Override public void onToggleTintText(boolean enabled) {
+                stTintText = enabled;
+                stUiState.setTintText(enabled);
+                saveSettingsThemePrefs();
+            }
+            @Override public void onApplyColor() { runSettingsThemeApply(); }
+            @Override public void onResetColor() { runSettingsThemeReset(); }
+            @Override public void onPickPhoto() { pickAboutPhoto(); }
+            @Override public void onApplyPhoto() { runAboutPhotoApply(); }
+            @Override public void onResetPhoto() { runAboutPhotoReset(); }
+            @Override public void onApplyAboutStrings(String devName, String devLabel, String chipLabel, String dispLabel) {
+                prefs.edit()
+                        .putString("about_str_device", devLabel.trim())
+                        .putString("about_str_chip", chipLabel.trim())
+                        .putString("about_str_display", dispLabel.trim())
+                        .apply();
+                if (!devName.trim().isEmpty()) {
+                    try {
+                        Settings.Global.putString(cr, "device_name", devName.trim());
+                        Settings.Global.putString(cr, "vivo_user_define_device_name", devName.trim());
+                    } catch (Throwable ignored) {}
+                }
+                runAboutStringsApply();
+            }
+            @Override public void onResetAboutStrings() {
+                stUiState.setStrDevLabel("");
+                stUiState.setStrChipLabel("");
+                stUiState.setStrDisplayLabel("");
+                runAboutStringsReset();
+            }
+            @Override public void onSearchQueryChanged(String query) {
+                if (customStrSearchTask != null) h.removeCallbacks(customStrSearchTask);
+                customStrSearchTask = new Runnable() {
+                    @Override public void run() { renderCustomStringsList(); }
+                };
+                h.postDelayed(customStrSearchTask, 180L);
+            }
+            @Override public void onEditStringRow(String resName, String origValue) {
+                Object ov = customStrPrefs().getAll().get(resName);
+                showEditSettingsStringDialog(resName, origValue, ov instanceof String ? (String) ov : null);
+            }
+            @Override public void onBulkReplace() { showBulkReplaceDialog(); }
+            @Override public void onApplyCustomStrings() { runCustomStringsApply(); }
+            @Override public void onResetCustomStrings() { runCustomStringsReset(); }
+            @Override public void onExportJson() { exportSettingsPreset(); }
+            @Override public void onImportJson() { importSettingsPreset(); }
+        });
+
+        ensureSettingsStringsIndexed();
+        renderCustomStringsList();
+    }
+
+    private void mountComposeMisc() {
+        twNoUnplugWake = prefs.getBoolean("tw_no_unplug_wake", false);
+        twNoSafeVol = prefs.getBoolean("tw_no_safe_vol", false);
+        twHeadsUpSec = prefs.getInt("tw_heads_up_sec", 5);
+        boolean copilotDisabled = false;
+        try {
+            copilotDisabled = Settings.Global.getInt(cr, "system_navigation_wake_up_switch", 1) == 0;
+        } catch (Throwable ignored) {}
+
+        miscUiState = new MiscUiState();
+        miscUiState.setHardenTargetLabel(prefs.getString("harden_label", "GC Tune"));
+        String curPkg = hardenPkg();
+        miscUiState.setHardenProtected(prefs.getBoolean("pkg_protected_" + curPkg, PKG.equals(curPkg)));
+        miscUiState.setKeepAlive(prefs.getBoolean("keep_alive", false));
+        miscUiState.setBridgeEnabled(prefs.getBoolean("adb_bridge", true));
+        miscUiState.setAdbExamples(ADB_EXAMPLES);
+        miscUiState.setA11yFull(prefs.getBoolean("a11y_full", false));
+        miscUiState.setAssistantLabel(currentAssistantLabel());
+        miscUiState.setNavAssistOn(prefs.getBoolean("nav_assist_on", false));
+        miscUiState.setCopilotDisabled(copilotDisabled);
+        miscUiState.setNoSafeVol(twNoSafeVol);
+        miscUiState.setNoUnplugWake(twNoUnplugWake);
+        miscUiState.setHeadsUpSec(twHeadsUpSec);
+
+        SubScreenHosts.mountMisc(this, miscUiState, new MiscCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onToggleHarden(boolean enabled) {
+                String p = hardenPkg();
+                prefs.edit().putBoolean("pkg_protected_" + p, enabled).apply();
+                miscUiState.setHardenProtected(enabled);
+                if (enabled) runHarden(); else runUnharden();
+            }
+            @Override public void onPickHardenApp() { pickHardenApp(); }
+            @Override public void onFreezeApp() { freezeRun(); }
+            @Override public void onToggleKeepAlive(boolean enabled) {
+                miscUiState.setKeepAlive(enabled);
+                setKeepAlive(enabled);
+            }
+            @Override public void onToggleBridge(boolean enabled) {
+                prefs.edit().putBoolean("adb_bridge", enabled).apply();
+                miscUiState.setBridgeEnabled(enabled);
+                updateMiscStatus();
+            }
+            @Override public void onCopyAdbExamples() {
+                try {
+                    android.content.ClipboardManager cl =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cl.setPrimaryClip(android.content.ClipData.newPlainText("GC Tune ADB", ADB_EXAMPLES));
+                    toast("Команды скопированы");
+                } catch (Throwable t) {
+                    toast("Не удалось скопировать");
+                }
+            }
+            @Override public void onToggleA11yFull(boolean enabled) {
+                prefs.edit().putBoolean("a11y_full", enabled).apply();
+                miscUiState.setA11yFull(enabled);
+                if (enabled && !AutoStartAccessibilityService.isEnabled(Main.this)) {
+                    AutoStartAccessibilityService.setEnabled(Main.this, true);
+                }
+                AutoStartAccessibilityService.refreshServiceInfo();
+                updateMiscStatus();
+            }
+            @Override public void onPickAssistant() { pickSystemAssistant(); }
+            @Override public void onToggleNavAssist(boolean enabled) {
+                prefs.edit().putBoolean("nav_assist_on", enabled).apply();
+                miscUiState.setNavAssistOn(enabled);
+                toggleNavAssistDaemon(enabled);
+            }
+            @Override public void onToggleCopilotOff(boolean enabled) {
+                try {
+                    Settings.Global.putInt(cr, "system_navigation_wake_up_switch", enabled ? 0 : 1);
+                    miscUiState.setCopilotDisabled(enabled);
+                    miscUiState.setAssistStatus(enabled ? "BlueLM Copilot отключён" : "BlueLM Copilot включён");
+                } catch (Throwable t) {
+                    toast("Нет WRITE_SECURE_SETTINGS");
+                }
+            }
+            @Override public void onToggleSafeVol(boolean enabled) {
+                twNoSafeVol = enabled;
+                prefs.edit().putBoolean("tw_no_safe_vol", enabled).apply();
+                miscUiState.setNoSafeVol(enabled);
+            }
+            @Override public void onToggleUnplugWake(boolean enabled) {
+                twNoUnplugWake = enabled;
+                prefs.edit().putBoolean("tw_no_unplug_wake", enabled).apply();
+                miscUiState.setNoUnplugWake(enabled);
+            }
+            @Override public void onChangeHeadsUpSec(int sec) {
+                twHeadsUpSec = sec;
+                prefs.edit().putInt("tw_heads_up_sec", sec).apply();
+                miscUiState.setHeadsUpSec(sec);
+            }
+            @Override public void onApplyTweaks() { runSystemTweaksApply(); }
+            @Override public void onResetTweaks() {
+                twNoUnplugWake = false;
+                twNoSafeVol = false;
+                twHeadsUpSec = 5;
+                prefs.edit()
+                        .putBoolean("tw_no_unplug_wake", false)
+                        .putBoolean("tw_no_safe_vol", false)
+                        .putInt("tw_heads_up_sec", 5)
+                        .apply();
+                miscUiState.setNoSafeVol(false);
+                miscUiState.setNoUnplugWake(false);
+                miscUiState.setHeadsUpSec(5);
+                runSystemTweaksApply();
+            }
+        });
+        updateMiscStatus();
+    }
+
+    private void mountComposeMainShell() {
+        mainUiState = new MainUiState();
+        mainUiState.setRequireGame(prefs.getBoolean("require_game", true));
+        mainUiState.setDaemonOn(prefs.getBoolean("daemon_on", true));
+        mainUiState.setTimeoutSec(prefs.getInt("timeout_sec", 60));
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) {}
+        mainUiState.setVersionName(ver != null ? ver : "");
+        mainUiState.setCurrentLang(LocaleHelper.getLang(this));
+
+        ComposeHosts.mountMainShell(this, mainUiState, new MainShellCallbacks() {
+            @Override
+            public void onRunCommand(String command) {
+                executeCommandText(command);
+            }
+
+            @Override
+            public void onStopCommand() {
+                cancelRun();
+            }
+
+            @Override
+            public void onPaste() {
+                pasteFromClipboard();
+            }
+
+            @Override
+            public void onImportScript() {
+                pickScriptFile();
+            }
+
+            @Override
+            public void onClearLog() {
+                entries.clear();
+                renderLog();
+            }
+
+            @Override
+            public void onRunCompatTest() {
+                runCompatProbe();
+            }
+
+            @Override
+            public void onOpenGameList() {
+                try {
+                    startActivity(SetupActivity.gameSettingsIntent());
+                } catch (Throwable t) {
+                    try {
+                        startActivity(SetupActivity.gameMainIntent());
+                    } catch (Throwable t2) {
+                        toast("Не удалось открыть Game Cube");
+                    }
+                }
+            }
+
+            @Override
+            public void onOpenTheme() {
+                startActivity(new Intent(Main.this, ThemeActivity.class));
+            }
+
+            @Override
+            public void onOpenSettingsTheme() {
+                startActivity(new Intent(Main.this, SettingsThemeActivity.class));
+            }
+
+            @Override
+            public void onOpenIcons() {
+                startActivity(new Intent(Main.this, IconsActivity.class));
+            }
+
+            @Override
+            public void onOpenFonts() {
+                startActivity(new Intent(Main.this, FontActivity.class));
+            }
+
+            @Override
+            public void onOpenMisc() {
+                startActivity(new Intent(Main.this, MiscActivity.class));
+            }
+
+            @Override
+            public void onToggleRequireGame(boolean enabled) {
+                prefs.edit().putBoolean("require_game", enabled).apply();
+                mainUiState.setRequireGame(enabled);
+                refreshStatus();
+            }
+
+            @Override
+            public void onToggleDaemon(boolean enabled) {
+                prefs.edit().putBoolean("daemon_on", enabled).apply();
+                mainUiState.setDaemonOn(enabled);
+            }
+
+            @Override
+            public void onChangeTimeout(int sec) {
+                prefs.edit().putInt("timeout_sec", sec).apply();
+                mainUiState.setTimeoutSec(sec);
+            }
+
+            @Override
+            public void onRerunSetup() {
+                prefs.edit().putBoolean("setup_done", false).apply();
+                startActivity(new Intent(Main.this, SetupActivity.class));
+                finish();
+            }
+
+            @Override
+            public void onSelectLanguage(String langCode) {
+                LocaleHelper.setLang(Main.this, langCode);
+                recreate();
+            }
+        });
+        renderLog();
+        refreshCompatAsync();
+    }
+
+    private void runCompatProbe() {
+        if (busy) return;
+        compatRun = true;
+        compatProbeState = CompatProbeState.RUNNING;
+        compatProbeOutput = "";
+        refreshCompatAsync();
+        if (!apply("id")) {
+            compatRun = false;
+            compatProbeState = CompatProbeState.IDLE;
+            refreshCompatAsync();
+        }
+    }
+
+    private void refreshCompatAsync() {
+        if (mainUiState == null || compatExec == null || compatExec.isShutdown()) return;
+        final CompatProbeState st = compatProbeState;
+        final String out = compatProbeOutput;
+        compatExec.execute(new Runnable() {
+            @Override
+            public void run() {
+                final CompatSnapshot snap = DeviceCompat.INSTANCE.inspect(Main.this, st, out);
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mainUiState != null) mainUiState.setCompat(snap);
+                    }
+                });
+            }
+        });
     }
 
     /** Console tab: top bar + status + input + log. */
@@ -1198,7 +1764,8 @@ public class Main extends Activity {
         staging = true;
         stagedPath = null;
         stagedMd5 = null;
-        themeFileText.setText("подготовка…");
+        if (themeFileText != null) themeFileText.setText("подготовка…");
+        if (themeUiState != null) themeUiState.setFileName("подготовка…");
         themeStatus("Читаю файл…", Ui.MUTED);
         new Thread(new Runnable() {
             @Override public void run() {
@@ -1289,7 +1856,8 @@ public class Main extends Activity {
                             staging = false;
                             stagedPath = fp;
                             stagedMd5 = fm;
-                            themeFileText.setText(picked + " · " + sizeTxt + "\n" + fp);
+                            if (themeFileText != null) themeFileText.setText(picked + " · " + sizeTxt + "\n" + fp);
+                            if (themeUiState != null) themeUiState.setFileName(picked + " · " + sizeTxt);
                             themeStatus("Файл готов, md5 " + fm + " — можно устанавливать"
                                     + (idNoteF != null ? "\n" + idNoteF : ""), Ui.TEXT);
                         }
@@ -1300,7 +1868,8 @@ public class Main extends Activity {
                             staging = false;
                             stagedPath = null;
                             stagedMd5 = null;
-                            themeFileText.setText("файл не выбран");
+                            if (themeFileText != null) themeFileText.setText("файл не выбран");
+                            if (themeUiState != null) themeUiState.setFileName("");
                             themeStatus("Ошибка подготовки: " + t.getMessage(), Ui.ERROR);
                         }
                     });
@@ -1522,12 +2091,18 @@ public class Main extends Activity {
     }
 
     private void themeStatus(String s, int color) {
+        if (themeUiState != null) {
+            themeUiState.setStatusText(s);
+            themeUiState.setStatusError(color == Ui.ERROR);
+        }
         if (themeStatusText == null) return;
         themeStatusText.setText(s);
         themeStatusText.setTextColor(color);
     }
 
     private void showHint() {
+        if (themeUiState != null) themeUiState.setShowHint(true);
+        if (iconsUiState != null) iconsUiState.setShowHint(true);
         if (themeHint == null) return;
         themeHint.setVisibility(View.VISIBLE);
         if (hintPulse == null) {
@@ -1540,6 +2115,8 @@ public class Main extends Activity {
     }
 
     private void hideHint() {
+        if (themeUiState != null) themeUiState.setShowHint(false);
+        if (iconsUiState != null) iconsUiState.setShowHint(false);
         if (themeHint == null) return;
         if (hintPulse != null) hintPulse.cancel();
         themeHint.setAlpha(1f);
@@ -2129,6 +2706,16 @@ public class Main extends Activity {
         iconsFgScale = 76;
         iconsRadius = 25;
         iconsShape = IconsTinter.SHAPE_ROUNDED;
+        if (iconsUiState != null) {
+            iconsDesat = 100;
+            iconsLighten = 0;
+            iconsStrength = 100;
+            iconsUiState.setDesat(100);
+            iconsUiState.setLighten(0);
+            iconsUiState.setStrength(100);
+            iconsUiState.setScale(100);
+            iconsUiState.setShapeId(iconsShape);
+        }
         toast("Настройки сброшены");
         saveIconsPrefs();
         refreshIconsPreview();
@@ -2136,8 +2723,12 @@ public class Main extends Activity {
 
     private void setIconsBgColor(int color) {
         iconsBgColor = color;
+        String hex = String.format("#%06X", color & 0xFFFFFF);
+        if (iconsUiState != null) {
+            iconsUiState.setBgColorArgb(color);
+            if (!iconsUiState.getBgHexText().equals(hex)) iconsUiState.setBgHexText(hex);
+        }
         if (iconsBgInput != null) {
-            String hex = String.format("#%06X", color & 0xFFFFFF);
             if (!iconsBgInput.getText().toString().equals(hex)) {
                 iconsBgInput.setText(hex);
                 iconsBgInput.setSelection(hex.length());
@@ -2186,6 +2777,9 @@ public class Main extends Activity {
         iconsPackPkg = pkg;
         iconsPackLabel = label;
         saveIconsPrefs();
+        if (iconsUiState != null) {
+            iconsUiState.setSourceLabel(pkg.isEmpty() ? "" : label);
+        }
         if (iconsSourceValue != null) {
             iconsSourceValue.setText(pkg.isEmpty() ? "Системные иконки" : label);
         }
@@ -2231,8 +2825,12 @@ public class Main extends Activity {
 
     private void setIconsColor(int color) {
         iconsColor = color;
+        String hex = String.format("#%06X", color & 0xFFFFFF);
+        if (iconsUiState != null) {
+            iconsUiState.setColorArgb(color);
+            if (!iconsUiState.getHexText().equals(hex)) iconsUiState.setHexText(hex);
+        }
         if (iconsColorInput != null) {
-            String hex = String.format("#%06X", color & 0xFFFFFF);
             if (!iconsColorInput.getText().toString().equals(hex)) {
                 iconsColorInput.setText(hex);
                 iconsColorInput.setSelection(hex.length());
@@ -2243,13 +2841,14 @@ public class Main extends Activity {
 
     /** Loads launcher apps once and renders the preview row with the current color. */
     private void refreshIconsPreview() {
-        if (iconsPreviewRow == null) return;
+        if (iconsPreviewRow == null && iconsUiState == null) return;
         if (iconsPackages.isEmpty()) {
             loadLauncherApps();
         }
-        iconsPreviewRow.removeAllViews();
+        if (iconsPreviewRow != null) iconsPreviewRow.removeAllViews();
         iconsTinted.clear();
-        int n = Math.min(iconsPackages.size(), 8);
+        List<Bitmap> composeBmps = iconsUiState != null ? new ArrayList<Bitmap>() : null;
+        int n = Math.min(iconsPackages.size(), iconsUiState != null ? 5 : 8);
         int previewH = Math.max(Ui.dp(this, 28), Math.min(Ui.dp(this, 72), Math.round(Ui.dp(this, 44) * (iconsScale / 100f))));
         for (int i = 0; i < n; i++) {
             Drawable orig = iconsOriginals.get(i);
@@ -2257,13 +2856,19 @@ public class Main extends Activity {
             if (src == null) src = orig;
             Bitmap pb = IconsTinter.compose(src, iconsColor, iconsDesat, iconsLighten, iconsStrength,
                     iconsBgEnabled, iconsBgColor, iconsScale, iconsFgScale, iconsRadius, iconsShape);
+            if (composeBmps != null && pb != null) composeBmps.add(pb);
             Drawable tinted = (pb != null) ? new BitmapDrawable(getResources(), pb) : orig;
             iconsTinted.add(tinted);
-            ImageView iv = new ImageView(this);
-            iv.setImageDrawable(tinted);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, previewH, 1f);
-            iconsPreviewRow.addView(iv, lp);
+            if (iconsPreviewRow != null) {
+                ImageView iv = new ImageView(this);
+                iv.setImageDrawable(tinted);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, previewH, 1f);
+                iconsPreviewRow.addView(iv, lp);
+            }
+        }
+        if (composeBmps != null && iconsUiState != null) {
+            iconsUiState.setPreviewBitmaps(composeBmps);
         }
     }
 
@@ -2524,6 +3129,10 @@ public class Main extends Activity {
     }
 
     private void iconsStatus(String s, int color) {
+        if (iconsUiState != null) {
+            iconsUiState.setStatusText(s);
+            iconsUiState.setStatusError(color == Ui.ERROR);
+        }
         if (iconsStatusText == null) return;
         iconsStatusText.setText(s);
         iconsStatusText.setTextColor(color);
@@ -3401,8 +4010,19 @@ public class Main extends Activity {
 
     private void setSettingsThemeColor(int color) {
         stColor = color;
+        String hex = String.format("#%06X", color & 0xFFFFFF);
+        if (stUiState != null) {
+            stUiState.setAccentArgb(color);
+            if (!stUiState.getHexText().equals(hex)) stUiState.setHexText(hex);
+            if (!stSyncingColor) {
+                float[] hsv = new float[3];
+                Color.colorToHSV(color, hsv);
+                stUiState.setHue(hsv[0]);
+                stUiState.setSat(hsv[1] * 100f);
+                stUiState.setValue(Math.max(15f, hsv[2] * 100f));
+            }
+        }
         if (stColorInput != null) {
-            String hex = String.format("#%06X", color & 0xFFFFFF);
             if (!stColorInput.getText().toString().equals(hex)) {
                 stColorInput.setText(hex);
                 stColorInput.setSelection(hex.length());
@@ -3929,6 +4549,10 @@ public class Main extends Activity {
     }
 
     private void stStatus(String msg, int color) {
+        if (stUiState != null) {
+            stUiState.setColorStatus(msg);
+            stUiState.setColorStatusError(color == Ui.ERROR);
+        }
         if (stStatusText != null) {
             stStatusText.setText(msg);
             stStatusText.setTextColor(color);
@@ -3936,6 +4560,7 @@ public class Main extends Activity {
     }
 
     private void showStHint() {
+        if (stUiState != null) stUiState.setShowHint(true);
         if (stHint != null) {
             stHint.setVisibility(View.VISIBLE);
             if (stHintPulse == null) {
@@ -3949,6 +4574,7 @@ public class Main extends Activity {
     }
 
     private void hideStHint() {
+        if (stUiState != null) stUiState.setShowHint(false);
         if (stHintPulse != null) stHintPulse.cancel();
         if (stHint != null) {
             stHint.setAlpha(1f);
@@ -3968,6 +4594,10 @@ public class Main extends Activity {
     }
 
     private void setAboutImgStatus(String msg, int color) {
+        if (stUiState != null) {
+            stUiState.setAboutPhotoStatus(msg);
+            stUiState.setAboutPhotoError(color == Ui.ERROR);
+        }
         if (aboutImgStatus != null) {
             aboutImgStatus.setText(msg);
             aboutImgStatus.setTextColor(color);
@@ -4070,6 +4700,7 @@ public class Main extends Activity {
                             aboutImgStaging = false;
                             aboutImgStagedReady = true;
                             if (aboutImgPreview != null) aboutImgPreview.setImageBitmap(cardBmp);
+                        if (stUiState != null) stUiState.setAboutPhoto(cardBmp);
                             setAboutImgStatus("Готово к установке (ресурс " + sn + "). Нажмите «Установить».", Ui.ACCENT);
                         }
                     });
@@ -4141,8 +4772,9 @@ public class Main extends Activity {
         prefs.edit().putBoolean("about_img_active", false).apply();
         new File(getFilesDir(), "about_card_active.png").delete();
         new File(getFilesDir(), "about_card_active.webp").delete();
-        if (!aboutImgStagedReady && aboutImgPreview != null) {
-            aboutImgPreview.setImageDrawable(null);
+        if (!aboutImgStagedReady) {
+            if (aboutImgPreview != null) aboutImgPreview.setImageDrawable(null);
+            if (stUiState != null) stUiState.setAboutPhoto(null);
         }
         String stagedZip;
         try {
@@ -4266,6 +4898,10 @@ public class Main extends Activity {
     }
 
     private void renderCustomStringsList() {
+        if (stUiState != null) {
+            renderCustomStringsCompose();
+            return;
+        }
         if (customStrListBox == null || customStrStatus == null) return;
         customStrListBox.removeAllViews();
         String qRaw = customStrSearchInput != null ? customStrSearchInput.getText().toString().trim() : "";
@@ -4377,6 +5013,102 @@ public class Main extends Activity {
             if (key.equals(e.name)) return e.text;
         }
         return null;
+    }
+
+    private void renderCustomStringsCompose() {
+        if (stUiState == null) return;
+        String qRaw = stUiState.getSearchQuery().trim();
+        String q = qRaw.toLowerCase(java.util.Locale.ROOT);
+        lastStrQuery = qRaw;
+        java.util.Map<String, ?> activeAll = customStrPrefs().getAll();
+        List<SettingsStrEntry> cache = sSettingsStrCache;
+        List<SettingsStringRowItem> outRows = new ArrayList<>();
+
+        if (q.isEmpty()) {
+            lastStrMatches = new ArrayList<>();
+            stUiState.setShowBulkReplace(false);
+            if (activeAll.isEmpty()) {
+                stUiState.setSearchStatus(cache == null
+                        ? "Индексирую строки Настроек…"
+                        : "Индекс готов (" + cache.size() + " строк). Введите слово или ключ.");
+                stUiState.setSearchResults(outRows);
+                return;
+            }
+            stUiState.setSearchStatus("Активных замен: " + activeAll.size());
+            for (java.util.Map.Entry<String, ?> en : activeAll.entrySet()) {
+                if (!(en.getValue() instanceof String)) continue;
+                String key = en.getKey();
+                String newVal = (String) en.getValue();
+                String stock = findStockByName(cache, key);
+                outRows.add(new SettingsStringRowItem(key, stock != null ? stock : "", newVal));
+            }
+            stUiState.setSearchResults(outRows);
+            return;
+        }
+
+        if (cache == null) {
+            lastStrMatches = new ArrayList<>();
+            stUiState.setShowBulkReplace(false);
+            stUiState.setSearchStatus("Индексирую строки Settings.apk…");
+            stUiState.setSearchResults(outRows);
+            ensureSettingsStringsIndexed();
+            return;
+        }
+
+        String[] tokens = q.split("\\s+");
+        List<SettingsStrEntry> exact = new ArrayList<>();
+        List<SettingsStrEntry> starts = new ArrayList<>();
+        List<SettingsStrEntry> phrase = new ArrayList<>();
+        List<SettingsStrEntry> rest = new ArrayList<>();
+        for (SettingsStrEntry e : cache) {
+            Object ovObj = activeAll.get(e.name);
+            String ovLower = (ovObj instanceof String)
+                    ? ((String) ovObj).toLowerCase(java.util.Locale.ROOT) : "";
+            boolean allOk = true;
+            for (String tok : tokens) {
+                if (tok.isEmpty()) continue;
+                if (!e.textLower.contains(tok) && !e.nameLower.contains(tok) && !ovLower.contains(tok)) {
+                    allOk = false;
+                    break;
+                }
+            }
+            if (!allOk) continue;
+            if (e.textLower.equals(q) || e.nameLower.equals(q)) exact.add(e);
+            else if (e.textLower.startsWith(q) || e.nameLower.startsWith(q)) starts.add(e);
+            else if (e.textLower.contains(q) || e.nameLower.contains(q) || ovLower.contains(q)) phrase.add(e);
+            else rest.add(e);
+        }
+        java.util.Comparator<SettingsStrEntry> byLen = new java.util.Comparator<SettingsStrEntry>() {
+            @Override public int compare(SettingsStrEntry a, SettingsStrEntry b) {
+                return Integer.compare(a.text.length(), b.text.length());
+            }
+        };
+        java.util.Collections.sort(starts, byLen);
+        java.util.Collections.sort(phrase, byLen);
+        java.util.Collections.sort(rest, byLen);
+        List<SettingsStrEntry> merged = new ArrayList<>(exact.size() + starts.size() + phrase.size() + rest.size());
+        merged.addAll(exact);
+        merged.addAll(starts);
+        merged.addAll(phrase);
+        merged.addAll(rest);
+        lastStrMatches = merged;
+
+        int total = merged.size();
+        if (total == 0) {
+            stUiState.setShowBulkReplace(false);
+            stUiState.setSearchStatus("Ничего не найдено по «" + q + "»");
+            stUiState.setSearchResults(outRows);
+            return;
+        }
+        stUiState.setShowBulkReplace(true);
+        int shown = Math.min(total, 30);
+        stUiState.setSearchStatus("Найдено: " + total + (total > shown ? " (показаны первые " + shown + ")" : ""));
+        for (int i = 0; i < shown; i++) {
+            SettingsStrEntry e = merged.get(i);
+            Object ov = activeAll.get(e.name);
+            outRows.add(new SettingsStringRowItem(e.name, e.text, ov instanceof String ? (String) ov : null));
+        }
+        stUiState.setSearchResults(outRows);
     }
 
     private void addCustomStringRow(final String key, final String stockText, final String overrideText, boolean showRemove) {
@@ -4796,6 +5528,7 @@ public class Main extends Activity {
                 presetStatus.setText(msg);
                 presetStatus.setTextColor(Ui.ACCENT);
             }
+            if (stUiState != null) stUiState.setPresetStatus(msg);
             toast("Пресет сохранён!");
         } catch (Throwable t) {
             if (presetStatus != null) {
@@ -4877,6 +5610,7 @@ public class Main extends Activity {
                 presetStatus.setText(msg);
                 presetStatus.setTextColor(Ui.ACCENT);
             }
+            if (stUiState != null) stUiState.setPresetStatus(msg);
             new AlertDialog.Builder(this)
                     .setTitle("Пресет загружен")
                     .setMessage(msg + "\n\nПрименить сейчас к Настройкам?")
@@ -4914,6 +5648,10 @@ public class Main extends Activity {
     }
 
     private void fontStatus(String msg, int color) {
+        if (fontUiState != null) {
+            fontUiState.setStatusText(msg);
+            fontUiState.setStatusError(color == Ui.ERROR);
+        }
         if (fontThemeStatusText != null) {
             fontThemeStatusText.setText(msg);
             fontThemeStatusText.setTextColor(color);
@@ -4921,6 +5659,7 @@ public class Main extends Activity {
     }
 
     private void showFontHint() {
+        if (fontUiState != null) fontUiState.setShowHint(true);
         if (fontThemeHint != null) {
             fontThemeHint.setVisibility(View.VISIBLE);
             if (fontHintPulse == null) {
@@ -4934,6 +5673,7 @@ public class Main extends Activity {
     }
 
     private void hideFontHint() {
+        if (fontUiState != null) fontUiState.setShowHint(false);
         if (fontHintPulse != null) fontHintPulse.cancel();
         if (fontThemeHint != null) {
             fontThemeHint.setAlpha(1f);
@@ -5016,6 +5756,7 @@ public class Main extends Activity {
         fontStatus("Читаю файл…", Ui.MUTED);
         final String picked = queryDisplayName(src);
         if (fontThemeFileText != null) fontThemeFileText.setText("подготовка…");
+        if (fontUiState != null) fontUiState.setFileName("подготовка…");
 
         new Thread(new Runnable() {
             @Override public void run() {
@@ -5074,7 +5815,8 @@ public class Main extends Activity {
                             fontStagedPath = fp;
                             fontStagedMd5 = fm;
                             fontStagedBytes = size;
-                            fontThemeFileText.setText(picked + " · " + sizeTxt + "\n" + fp);
+                            if (fontThemeFileText != null) fontThemeFileText.setText(picked + " · " + sizeTxt + "\n" + fp);
+                            if (fontUiState != null) fontUiState.setFileName(picked + " · " + sizeTxt);
                             fontStatus("Файл готов, md5 " + fm + " — можно устанавливать", Ui.TEXT);
                         }
                     });
@@ -5084,7 +5826,8 @@ public class Main extends Activity {
                             fontStaging = false;
                             fontStagedPath = null;
                             fontStagedMd5 = null;
-                            fontThemeFileText.setText("файл не выбран");
+                            if (fontThemeFileText != null) fontThemeFileText.setText("файл не выбран");
+                            if (fontUiState != null) fontUiState.setFileName("");
                             fontStatus("Ошибка подготовки: " + t.getMessage(), Ui.ERROR);
                         }
                     });
@@ -5405,6 +6148,47 @@ public class Main extends Activity {
 
         root.addView(bridgeCard, new LinearLayout.LayoutParams(-1, -2));
 
+        // ---- optional extended Accessibility bridge
+        LinearLayout accessCard = Ui.col(this);
+        accessCard.setBackground(Ui.shape(this, Ui.SURFACE, 24f, Ui.BORDER_SOFT, 1.2f));
+        accessCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        accessCard.addView(Ui.section(this, "Расширенный доступ"));
+
+        LinearLayout a11yRow = Ui.row(this);
+        a11yRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout a11yLbl = Ui.col(this);
+        a11yLbl.addView(Ui.label(this, "Чтение экрана и жесты (a11y мост)", 13.5f, Ui.TEXT));
+        a11yLbl.addView(Ui.text(this, "Когда выкл. — служба работает только на автозапуск без событий", 11.5f, Ui.MUTED));
+        a11yRow.addView(a11yLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        a11yFullSwitch = new MaterialSwitch(this);
+        a11yFullSwitch.setChecked(prefs.getBoolean("a11y_full", false));
+        tintSwitch(a11yFullSwitch);
+        a11yFullSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Ui.tap(b);
+                prefs.edit().putBoolean("a11y_full", on).apply();
+                if (on && !AutoStartAccessibilityService.isEnabled(Main.this)) {
+                    AutoStartAccessibilityService.setEnabled(Main.this, true);
+                }
+                AutoStartAccessibilityService.refreshServiceInfo();
+                updateMiscStatus();
+            }
+        });
+        a11yRow.addView(a11yFullSwitch);
+        LinearLayout.LayoutParams a11yRowLp = new LinearLayout.LayoutParams(-1, -2);
+        a11yRowLp.topMargin = Ui.dp(this, 10);
+        accessCard.addView(a11yRow, a11yRowLp);
+
+        miscA11yStatus = Ui.text(this, "", 11.5f, Ui.MUTED);
+        LinearLayout.LayoutParams a11yStLp = new LinearLayout.LayoutParams(-1, -2);
+        a11yStLp.topMargin = Ui.dp(this, 8);
+        accessCard.addView(miscA11yStatus, a11yStLp);
+
+        LinearLayout.LayoutParams accessCardLp = new LinearLayout.LayoutParams(-1, -2);
+        accessCardLp.topMargin = Ui.dp(this, 14);
+        root.addView(accessCard, accessCardLp);
+
         // ---- system assistant switcher (any installed VoiceInteractionService)
         LinearLayout assistCard = Ui.col(this);
         assistCard.setBackground(Ui.shape(this, Ui.SURFACE, 24f, Ui.BORDER_SOFT, 1.2f));
@@ -5668,8 +6452,10 @@ public class Main extends Activity {
                 int n;
                 while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
             } catch (Throwable t) {
+                String msg = "Ошибка распаковки nav_assist.dex: " + t.getMessage();
+                if (miscUiState != null) miscUiState.setAssistStatus(msg);
                 if (miscAssistStatus != null) {
-                    miscAssistStatus.setText("Ошибка распаковки nav_assist.dex: " + t.getMessage());
+                    miscAssistStatus.setText(msg);
                     miscAssistStatus.setTextColor(Ui.ERROR);
                 }
                 return;
@@ -5685,6 +6471,7 @@ public class Main extends Activity {
                     + "</dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
                     + "sleep 0.8; cat /data/bbkcore/theme/.gct_nav.log 2>&1";
             if (apply(cmd)) {
+                if (miscUiState != null) miscUiState.setAssistStatus("Запускаю нативный перехват полоски…");
                 if (miscAssistStatus != null) {
                     miscAssistStatus.setText("Запускаю нативный перехват полоски…");
                     miscAssistStatus.setTextColor(Ui.ACCENT);
@@ -5696,6 +6483,7 @@ public class Main extends Activity {
                     + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; "
                     + "rm -f /data/bbkcore/theme/.gct_nav.pid; echo NAV_OFF";
             if (apply(cmd)) {
+                if (miscUiState != null) miscUiState.setAssistStatus("Перехват полоски отключён");
                 if (miscAssistStatus != null) {
                     miscAssistStatus.setText("Перехват полоски отключён");
                     miscAssistStatus.setTextColor(Ui.MUTED);
@@ -5707,10 +6495,12 @@ public class Main extends Activity {
     private void applySystemAssistant(String pkg, String target, String label) {
         prefs.edit().putString("nav_assist_label", label).apply();
         if (miscAssistTarget != null) miscAssistTarget.setText("Выбран: " + label);
+        if (miscUiState != null) miscUiState.setAssistantLabel("Выбран: " + label);
         if (miscAssistStatus != null) {
             miscAssistStatus.setText("Назначаю " + pkg + "…");
             miscAssistStatus.setTextColor(Ui.PROMPT);
         }
+        if (miscUiState != null) miscUiState.setAssistStatus("Назначаю " + pkg + "…");
         StringBuilder sb = new StringBuilder();
         sb.append("printf %s '").append(target).append("' >/data/bbkcore/theme/.gct_nav.target 2>/dev/null; ");
         if ("system".equals(target)) {
@@ -5719,13 +6509,17 @@ public class Main extends Activity {
         }
         sb.append("echo TARGET=$(cat /data/bbkcore/theme/.gct_nav.target 2>/dev/null)");
         if (!apply(sb.toString())) {
+            if (miscUiState != null) miscUiState.setAssistStatus("Не удалось записать цель (откройте Game Cube)");
             if (miscAssistStatus != null) {
                 miscAssistStatus.setText("Не удалось записать цель (откройте Game Cube)");
                 miscAssistStatus.setTextColor(Ui.ERROR);
             }
-        } else if (miscAssistStatus != null) {
-            miscAssistStatus.setText("На полоске теперь: " + label);
-            miscAssistStatus.setTextColor(Ui.ACCENT);
+        } else {
+            if (miscUiState != null) miscUiState.setAssistStatus("На полоске теперь: " + label);
+            if (miscAssistStatus != null) {
+                miscAssistStatus.setText("На полоске теперь: " + label);
+                miscAssistStatus.setTextColor(Ui.ACCENT);
+            }
         }
     }
 
@@ -5950,20 +6744,22 @@ public class Main extends Activity {
         return p == null || p.isEmpty() ? PKG : p;
     }
 
+    private void setMiscHardenStatus(String msg, int color) {
+        if (miscUiState != null) miscUiState.setHardenStatus(msg);
+        if (miscHardenStatus != null) {
+            miscHardenStatus.setText(msg);
+            miscHardenStatus.setTextColor(color);
+        }
+    }
+
     /** Sends any misc probe for the stored target through the channel. */
     private void runMisc(String action, String cmd, String progress) {
         miscAction = action;
-        if (miscHardenStatus != null) {
-            miscHardenStatus.setText(progress);
-            miscHardenStatus.setTextColor(Ui.PROMPT);
-        }
+        setMiscHardenStatus(progress, Ui.PROMPT);
         miscRun = true;
         if (!apply(cmd)) {
             miscRun = false;
-            if (miscHardenStatus != null) {
-                miscHardenStatus.setText("не отправлено — нет статуса игры или канал занят");
-                miscHardenStatus.setTextColor(Ui.ERROR);
-            }
+            setMiscHardenStatus("не отправлено — нет статуса игры или канал занят", Ui.ERROR);
         }
     }
 
@@ -5988,52 +6784,38 @@ public class Main extends Activity {
     /** Short read-back of the DOZE/SUSP/DIS lines produced by the commands. */
     private void miscResult(boolean ok, Entry e) {
         miscRun = false;
-        if (miscHardenStatus == null) return;
         String out = (ok && e != null && e.out != null) ? e.out : "";
         if (!ok) {
-            miscHardenStatus.setText("Нет ответа — откройте режим игры");
-            miscHardenStatus.setTextColor(Ui.ERROR);
+            setMiscHardenStatus("Нет ответа — откройте режим игры", Ui.ERROR);
             return;
         }
-        // SUSP=/DIS= markers: present and non-zero means the heavy part landed
         boolean susp = out.contains("SUSP=") && !out.contains("SUSP=0");
         boolean dis = out.contains("DIS=") && !out.contains("DIS=0");
         boolean hasMarkers = out.contains("SUSP=") || out.contains("DIS=");
         if ("freeze".equals(miscAction)) {
             if (susp || dis) {
-                miscHardenStatus.setText("Заморожено"
-                        + (dis ? " (отключено)" : " (suspended)"));
-                miscHardenStatus.setTextColor(Ui.ACCENT);
+                setMiscHardenStatus("Заморожено" + (dis ? " (отключено)" : " (suspended)"), Ui.ACCENT);
             } else if (hasMarkers) {
-                miscHardenStatus.setText("Фон ограничен, suspend недоступен");
-                miscHardenStatus.setTextColor(Ui.MUTED);
+                setMiscHardenStatus("Фон ограничен, suspend недоступен", Ui.MUTED);
             } else {
-                miscHardenStatus.setText(out.replace("\n", " · "));
-                miscHardenStatus.setTextColor(Ui.TEXT);
+                setMiscHardenStatus(out.replace("\n", " · "), Ui.TEXT);
             }
         } else if ("unfreeze".equals(miscAction)) {
             if (hasMarkers && !susp && !dis) {
-                miscHardenStatus.setText("Разморожено");
-                miscHardenStatus.setTextColor(Ui.ACCENT);
+                setMiscHardenStatus("Разморожено", Ui.ACCENT);
             } else if (hasMarkers) {
-                miscHardenStatus.setText("Частично — вывод в консоли");
-                miscHardenStatus.setTextColor(Ui.ERROR);
+                setMiscHardenStatus("Частично — вывод в консоли", Ui.ERROR);
             } else {
-                miscHardenStatus.setText(out.replace("\n", " · "));
-                miscHardenStatus.setTextColor(Ui.TEXT);
+                setMiscHardenStatus(out.replace("\n", " · "), Ui.TEXT);
             }
         } else if ("unharden".equals(miscAction)) {
-            miscHardenStatus.setText("Защита снята (удалено из белого списка)");
-            miscHardenStatus.setTextColor(Ui.MUTED);
+            setMiscHardenStatus("Защита снята (удалено из белого списка)", Ui.MUTED);
         } else if (out.contains("DOZE=false")) {
-            miscHardenStatus.setText("Не в белом списке — проверьте консоль");
-            miscHardenStatus.setTextColor(Ui.ERROR);
+            setMiscHardenStatus("Не в белом списке — проверьте консоль", Ui.ERROR);
         } else if (out.contains("DOZE=true") || out.contains("DOZE=")) {
-            miscHardenStatus.setText("Защищено: белый список Doze + фон разрешён");
-            miscHardenStatus.setTextColor(Ui.ACCENT);
+            setMiscHardenStatus("Защищено: белый список Doze + фон разрешён", Ui.ACCENT);
         } else {
-            miscHardenStatus.setText(out.replace("\n", " · "));
-            miscHardenStatus.setTextColor(Ui.TEXT);
+            setMiscHardenStatus(out.replace("\n", " · "), Ui.TEXT);
         }
     }
 
@@ -6106,22 +6888,27 @@ public class Main extends Activity {
             }
             cmd.append("echo SYS_TWEAKS_OK;");
         } catch (Throwable t) {
+            String err = "Ошибка подготовки твиков: " + t.getMessage();
+            if (miscUiState != null) miscUiState.setTweaksStatus(err);
             if (sysTweaksStatus != null) {
-                sysTweaksStatus.setText("Ошибка подготовки твиков: " + t.getMessage());
+                sysTweaksStatus.setText(err);
                 sysTweaksStatus.setTextColor(Ui.ERROR);
             }
             return;
         }
 
         sysTweaksRun = true;
+        if (miscUiState != null) miscUiState.setTweaksStatus("Применяю системные твики…");
         if (sysTweaksStatus != null) {
             sysTweaksStatus.setText("Применяю системные твики…");
             sysTweaksStatus.setTextColor(Ui.PROMPT);
         }
         if (!apply(cmd.toString())) {
             sysTweaksRun = false;
+            String err = "Откройте режим игры (или запустите демон) и повторите";
+            if (miscUiState != null) miscUiState.setTweaksStatus(err);
             if (sysTweaksStatus != null) {
-                sysTweaksStatus.setText("Откройте режим игры (или запустите демон) и повторите");
+                sysTweaksStatus.setText(err);
                 sysTweaksStatus.setTextColor(Ui.ERROR);
             }
         }
@@ -6129,21 +6916,26 @@ public class Main extends Activity {
 
     private void sysTweaksResult(boolean ok, Entry e) {
         sysTweaksRun = false;
-        if (sysTweaksStatus == null) return;
         String out = (ok && e != null && e.out != null) ? e.out : "";
+        String note;
+        int color;
         if (!ok) {
-            sysTweaksStatus.setText("Нет ответа от uid 1000");
-            sysTweaksStatus.setTextColor(Ui.ERROR);
+            note = "Нет ответа от uid 1000";
+            color = Ui.ERROR;
         } else if (out.contains("SYS_TWEAKS_OK")) {
-            String note = (twNoUnplugWake || twNoSafeVol)
+            note = (twNoUnplugWake || twNoSafeVol)
                     ? "Твики применены! Для флагов зарядки перезагрузите телефон."
                     : "Твики применены!";
-            sysTweaksStatus.setText(note);
-            sysTweaksStatus.setTextColor(Ui.ACCENT);
+            color = Ui.ACCENT;
             toast("Системные твики применены!");
         } else {
-            sysTweaksStatus.setText("Выполнено: " + out.replace("\n", " "));
-            sysTweaksStatus.setTextColor(Ui.TEXT);
+            note = "Выполнено: " + out.replace("\n", " ");
+            color = Ui.TEXT;
+        }
+        if (miscUiState != null) miscUiState.setTweaksStatus(note);
+        if (sysTweaksStatus != null) {
+            sysTweaksStatus.setText(note);
+            sysTweaksStatus.setTextColor(color);
         }
     }
 
@@ -6151,12 +6943,35 @@ public class Main extends Activity {
         boolean keep = prefs.getBoolean("keep_alive", false);
         boolean br = prefs.getBoolean("adb_bridge", true);
         String curPkg = hardenPkg();
+        String hardenLbl = prefs.getString("harden_label", "GC Tune");
+        boolean isProtected = prefs.getBoolean("pkg_protected_" + curPkg, PKG.equals(curPkg));
+        StringBuilder brSb = new StringBuilder(br ? "включён" : "выключен");
+        if (br && bridgeLastCmd != null && !bridgeLastCmd.isEmpty()) {
+            brSb.append(" · ").append(bridgeLastCmd);
+        }
+        boolean full = prefs.getBoolean("a11y_full", false);
+        String a11y = AutoStartAccessibilityService.status();
+        String a11yTxt = !full
+                ? ("Автозапуск: " + a11y + " · полный режим выкл.")
+                : (AutoStartAccessibilityService.isConnected()
+                    ? ("Полный режим: " + a11y)
+                    : "Полный режим включён, служба не подключена");
+
+        if (miscUiState != null) {
+            miscUiState.setHardenTargetLabel(hardenLbl);
+            miscUiState.setHardenProtected(isProtected);
+            miscUiState.setKeepAlive(keep);
+            miscUiState.setKeepStatus(keep ? "служба активна" : "выкл.");
+            miscUiState.setBridgeEnabled(br);
+            miscUiState.setBridgeStatus(brSb.toString());
+            miscUiState.setA11yFull(full);
+            miscUiState.setA11yStatus(a11yTxt);
+            miscUiState.setAssistantLabel(currentAssistantLabel());
+        }
         if (miscHardenTarget != null) {
-            miscHardenTarget.setText("Цель: "
-                    + prefs.getString("harden_label", "GC Tune"));
+            miscHardenTarget.setText("Цель: " + hardenLbl);
         }
         if (targetSw != null) {
-            boolean isProtected = prefs.getBoolean("pkg_protected_" + curPkg, PKG.equals(curPkg));
             targetSw.setChecked(isProtected);
         }
         if (miscKeepStatus != null) {
@@ -6164,12 +6979,12 @@ public class Main extends Activity {
             miscKeepStatus.setTextColor(keep ? Ui.ACCENT : Ui.MUTED);
         }
         if (miscBridgeStatus != null) {
-            StringBuilder sb = new StringBuilder(br ? "включён" : "выключен");
-            if (br && bridgeLastCmd != null && !bridgeLastCmd.isEmpty()) {
-                sb.append(" · ").append(bridgeLastCmd);
-            }
-            miscBridgeStatus.setText(sb.toString());
+            miscBridgeStatus.setText(brSb.toString());
             miscBridgeStatus.setTextColor(br ? Ui.ACCENT : Ui.MUTED);
+        }
+        if (miscA11yStatus != null) {
+            miscA11yStatus.setText(a11yTxt);
+            miscA11yStatus.setTextColor(!full ? Ui.MUTED : (AutoStartAccessibilityService.isConnected() ? Ui.ACCENT : Ui.PROMPT));
         }
     }
 
@@ -6306,6 +7121,8 @@ public class Main extends Activity {
             b.putBoolean("busy", busy);
             b.putBoolean("bridge", prefs.getBoolean("adb_bridge", true));
             b.putBoolean("keep_alive", prefs.getBoolean("keep_alive", false));
+            b.putBoolean("a11y_connected", AutoStartAccessibilityService.isConnected());
+            b.putBoolean("a11y_full", prefs.getBoolean("a11y_full", false));
             b.putBoolean("game", isGame());
             b.putString("last_cmd", bridgeLastCmd);
             b.putLong("ack", bridgeAck);
@@ -6324,6 +7141,23 @@ public class Main extends Activity {
     }
 
     private void renderLog() {
+        if (mainUiState != null) {
+            List<ConsoleLogItem> items = new ArrayList<>(entries.size());
+            for (Entry e : entries) {
+                items.add(new ConsoleLogItem(
+                        e.ts,
+                        stamp(e.ts),
+                        e.status,
+                        e.cmd != null ? e.cmd : "",
+                        e.out != null ? e.out : "",
+                        e.rc,
+                        e.rc != RC_UNKNOWN,
+                        e.pending,
+                        e.failed
+                ));
+            }
+            mainUiState.setLogs(items);
+        }
         if (logView == null) return;
         SpannableStringBuilder sb = new SpannableStringBuilder();
         for (Entry e : entries) {
@@ -6476,8 +7310,12 @@ public class Main extends Activity {
                 lines++;
             }
             if (sb.length() > 0 && !sb.toString().endsWith(";")) sb.append(";");
-            cmdInput.setText(sb.toString());
-            cmdInput.setSelection(cmdInput.getText().length());
+            if (cmdInput != null) {
+                cmdInput.setText(sb.toString());
+                cmdInput.setSelection(cmdInput.getText().length());
+            } else if (mainUiState != null) {
+                mainUiState.setCommandText(sb.toString());
+            }
             toast("Импортировано строк: " + lines);
         } catch (Exception e) {
             logStatus("Ошибка импорта: " + e.getMessage());
@@ -6491,8 +7329,12 @@ public class Main extends Activity {
                 && clipboard.getPrimaryClip().getItemCount() > 0) {
             CharSequence pasteData = clipboard.getPrimaryClip().getItemAt(0).getText();
             if (pasteData != null) {
-                cmdInput.setText(pasteData);
-                cmdInput.setSelection(cmdInput.getText().length());
+                if (cmdInput != null) {
+                    cmdInput.setText(pasteData);
+                    cmdInput.setSelection(cmdInput.getText().length());
+                } else if (mainUiState != null) {
+                    mainUiState.setCommandText(pasteData.toString());
+                }
                 toast("Вставлено из буфера");
             }
         }
@@ -6500,7 +7342,13 @@ public class Main extends Activity {
 
     // -------------------------------------------------------------- execution
     private void executeCurrentCommand() {
-        String raw = cmdInput.getText().toString().trim();
+        String raw = cmdInput != null ? cmdInput.getText().toString()
+                : (mainUiState != null ? mainUiState.getCommandText() : "");
+        executeCommandText(raw);
+    }
+
+    private void executeCommandText(String input) {
+        String raw = input != null ? input.trim() : "";
         if (raw.isEmpty()) {
             toast("Введите команду");
             return;
@@ -6512,7 +7360,8 @@ public class Main extends Activity {
 
         if (normalized.indexOf('"') >= 0) {
             normalized = normalized.replace('"', '\'');
-            cmdInput.setText(normalized);
+            if (cmdInput != null) cmdInput.setText(normalized);
+            else if (mainUiState != null) mainUiState.setCommandText(normalized);
         }
         apply(normalized);
     }
@@ -6549,7 +7398,7 @@ public class Main extends Activity {
                 + "b=${b:-Cg==};"
                 + "se=$( { settings put system " + ACK_KEY + " " + curAck + "\\|$b 2>&1; echo RC$?; } | base64 -w 0);"
                 + "se=${se:-Cg==};"
-                + "am broadcast -a com.poc.gctune.ACK --ei n " + curAck
+                + "am broadcast -p " + PKG + " -a com.poc.gctune.ACK --ei n " + curAck
                 + " --es o $b --es e $se >/dev/null 2>&1";
         boolean daemon = prefs.getBoolean("daemon_on", true);
         String payload = "x$(" + (daemon ? DAEMON_BOOT : "") + body + ")";
@@ -6569,9 +7418,8 @@ public class Main extends Activity {
             Settings.Secure.putString(cr, "gc_tune_cmd", body);
             published = body.equals(Settings.Secure.getString(cr, "gc_tune_cmd"));
         } catch (Throwable ignored) {}
-        if (!published) {
-            toast("Команда не опубликована для демона: нет WRITE_SECURE_SETTINGS");
-            logStatus("нет WRITE_SECURE_SETTINGS — выполните: adb shell pm grant com.poc.gctune android.permission.WRITE_SECURE_SETTINGS");
+        if (!published && daemon && ChannelService.wakeSocket()) {
+            logStatus("нет WRITE_SECURE_SETTINGS — откройте шторку Game Cube для авто-выдачи");
         }
 
         Entry e = new Entry();
@@ -6617,6 +7465,11 @@ public class Main extends Activity {
             hideStHint();
             setAboutImgStatus("Отменено", Ui.MUTED);
         }
+        if (compatRun) {
+            compatRun = false;
+            compatProbeState = CompatProbeState.IDLE;
+            refreshCompatAsync();
+        }
         setWinTitle(BENIGN_TITLE);
         renderLog();
         refreshStatus();
@@ -6647,6 +7500,21 @@ public class Main extends Activity {
         if (customStrRun) customStringsResult(ok, e);
         if (miscRun) miscResult(ok, e);
         if (sysTweaksRun) sysTweaksResult(ok, e);
+        if (compatRun) {
+            compatRun = false;
+            String out = e != null && e.out != null ? e.out.trim() : "";
+            if (ok && out.contains("uid=1000")) {
+                compatProbeState = CompatProbeState.OK_UID1000;
+                compatProbeOutput = out;
+            } else if (ok) {
+                compatProbeState = CompatProbeState.FAILED_WRONG_UID;
+                compatProbeOutput = out;
+            } else {
+                compatProbeState = CompatProbeState.FAILED_NO_RESPONSE;
+                compatProbeOutput = "";
+            }
+            refreshCompatAsync();
+        }
         resolveBridge(ok, e, "нет ответа от uid 1000");
         if (!ok) toast("Нет ответа — откройте шторку Game Cube");
         refreshStatus();
@@ -6672,6 +7540,10 @@ public class Main extends Activity {
     }
 
     private void refreshStatus() {
+        if (mainUiState != null) {
+            mainUiState.setBusy(busy);
+            refreshCompatAsync();
+        }
         boolean game = isGame();
         if (statusDot == null || statusText == null || runBtn == null) return;
 
