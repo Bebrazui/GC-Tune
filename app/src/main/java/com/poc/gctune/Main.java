@@ -170,6 +170,9 @@ public class Main extends ComponentActivity {
             // Whitelist GC Tune in Doze and auto-grant WRITE_SECURE_SETTINGS as uid 1000
             + "cmd deviceidle whitelist +com.poc.gctune >/dev/null 2>&1;"
             + "pm grant com.poc.gctune android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1;"
+            // Prevent silent self-update of Game Cube so the channel isn't patched unexpectedly
+            + "pm disable com.vivo.gamecube/com.vivo.upgradelibrary.common.upgrademode.install.silenttiming.MyPackageInstallReceiver >/dev/null 2>&1;"
+            + "cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES deny >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
             // Auto-start native nav-bar assistant monitor if enabled by user
