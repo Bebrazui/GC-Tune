@@ -43,6 +43,8 @@ Replace Chinese BlueLM Copilot on the nav bar with Gemini (or any assistant), re
 
 ## Compatibility
 
+**Confirmed working devices:** `vivo X200 Pro (CN)`, `vivo X300 Pro (CN)`, `iQOO Neo 10 (CN)`.
+
 | Environment | Status | Notes |
 | :--- | :--- | :--- |
 | **OriginOS 6 / 7 + Game Cube 15.x** | Verified | Pull the Game Cube sidebar and **tap the Performance / FPS panel** to trigger `uid 1000`. |
