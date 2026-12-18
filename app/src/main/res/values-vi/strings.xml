@@ -92,6 +92,9 @@
     <string name="settings_lang_auto">Mặc định hệ thống</string>
     <string name="lang_picker_title">Chọn ngôn ngữ</string>
     <string name="lang_picker_sub">Bạn có thể đổi ngôn ngữ giao diện sau trong Cài đặt</string>
+    <string name="settings_export_logs">Lưu nhật ký ra tệp</string>
+    <string name="settings_export_logs_sub">Thiết bị, kênh, lịch sử và lỗi (chỉ lưu cục bộ)</string>
+    <string name="settings_export_logs_ok">Đã lưu nhật ký</string>
     <string name="settings_link_github">GitHub</string>
     <string name="settings_link_author">Tác giả</string>
     <string name="settings_link_channel">Kênh Telegram</string>

@@ -92,6 +92,9 @@
     <string name="settings_lang_auto">跟随系统</string>
     <string name="lang_picker_title">选择语言</string>
     <string name="lang_picker_sub">稍后可在设置中随时更改界面语言</string>
+    <string name="settings_export_logs">保存日志到文件</string>
+    <string name="settings_export_logs_sub">设备、通道、历史与错误日志（仅本地保存）</string>
+    <string name="settings_export_logs_ok">日志已保存</string>
     <string name="settings_link_github">GitHub</string>
     <string name="settings_link_author">作者</string>
     <string name="settings_link_channel">Telegram 频道</string>

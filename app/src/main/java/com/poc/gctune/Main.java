@@ -193,6 +193,7 @@ public class Main extends ComponentActivity {
     private static final int REQ_EXPORT_SETTINGS_PRESET = 2005;
     private static final int REQ_IMPORT_SETTINGS_PRESET = 2006;
     private static final int REQ_PICK_MODULE = 2007;
+    private static final int REQ_EXPORT_LOGS = 2008;
     private static final int RC_UNKNOWN = -999;
 
     /** Staging location of the picked .itz (public Download/gctune/theme.itz first). */
@@ -476,6 +477,8 @@ public class Main extends ComponentActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        DiagLogger.installCrashHandler(this);
+        DiagLogger.log("Main", "onCreate sectionPage=" + sectionPage());
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -1195,6 +1198,8 @@ public class Main extends ComponentActivity {
     }
 
     private void moduleResult(boolean ok, Entry e) {
+        DiagLogger.log("Module", "result id=" + pendingModId + " enable=" + pendingModEnable
+                + " ok=" + ok + " rc=" + (e != null ? e.rc : -999));
         closeModuleServer();
         moduleRun = false;
         String id = pendingModId;
@@ -1360,6 +1365,11 @@ public class Main extends ComponentActivity {
             public void onSelectLanguage(String langCode) {
                 LocaleHelper.setLang(Main.this, langCode);
                 recreate();
+            }
+
+            @Override
+            public void onExportLogs() {
+                exportDiagLogs();
             }
         });
         renderLog();
@@ -7570,6 +7580,41 @@ public class Main extends ComponentActivity {
                 && data != null && data.getData() != null) {
             installModuleFromUri(data.getData());
         }
+        if (requestCode == REQ_EXPORT_LOGS && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            writeDiagLogsToUri(data.getData());
+        }
+    }
+
+    private void exportDiagLogs() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, DiagLogger.suggestedFileName());
+        try {
+            startActivityForResult(intent, REQ_EXPORT_LOGS);
+        } catch (Throwable t) {
+            toast("Error: " + t.getMessage());
+        }
+    }
+
+    private void writeDiagLogsToUri(final Uri uri) {
+        final List<ConsoleLogItem> snapshot = mainUiState != null
+                ? new ArrayList<>(mainUiState.getLogs()) : new ArrayList<>();
+        new Thread(() -> {
+            try {
+                String report = DiagLogger.buildReport(Main.this, snapshot);
+                try (OutputStream os = cr.openOutputStream(uri)) {
+                    if (os == null) throw new IOException("Cannot open output stream");
+                    os.write(report.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                }
+                h.post(() -> toast(getString(R.string.settings_export_logs_ok)));
+            } catch (Throwable t) {
+                DiagLogger.log("Diag", "Export failed: " + t);
+                h.post(() -> toast("Error: " + t.getMessage()));
+            }
+        }).start();
     }
 
     private void installModuleFromUri(Uri uri) {
@@ -7795,6 +7840,7 @@ public class Main extends ComponentActivity {
     }
 
     private void finishRun(boolean ok, String blob) {
+        DiagLogger.log("Channel", "finishRun ok=" + ok + " bytes=" + (blob == null ? 0 : blob.length()));
         busy = false;
         setWinTitle(BENIGN_TITLE);
 

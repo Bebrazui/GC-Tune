@@ -92,6 +92,9 @@
     <string name="settings_lang_auto">Системный</string>
     <string name="lang_picker_title">Выберите язык</string>
     <string name="lang_picker_sub">Язык интерфейса можно сменить позже в настройках</string>
+    <string name="settings_export_logs">Сохранить логи в файл</string>
+    <string name="settings_export_logs_sub">Устройство, канал, история и ошибки (без отправки)</string>
+    <string name="settings_export_logs_ok">Логи сохранены</string>
     <string name="settings_link_github">GitHub</string>
     <string name="settings_link_author">Автор</string>
     <string name="settings_link_channel">Канал Telegram</string>

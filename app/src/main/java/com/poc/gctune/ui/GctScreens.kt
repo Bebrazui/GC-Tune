@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -164,6 +165,7 @@ interface MainShellCallbacks {
     fun onChangeTimeout(sec: Int)
     fun onRerunSetup()
     fun onSelectLanguage(langCode: String)
+    fun onExportLogs()
 }
 
 object ComposeHosts {
@@ -1174,25 +1176,32 @@ private fun AppSettingsTab(
 
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             SettingsActionItem(
-                shape = segmentedCardShape(0, 3),
+                shape = segmentedCardShape(0, 4),
                 icon = Icons.Rounded.Language,
                 title = stringResource(R.string.settings_lang_title),
                 subtitle = activeLangName,
                 onClick = { showLangDialog = true },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(1, 3),
+                shape = segmentedCardShape(1, 4),
                 icon = Icons.Rounded.SportsEsports,
                 title = stringResource(R.string.settings_supported_games),
                 subtitle = stringResource(R.string.settings_supported_games_sub),
                 onClick = { callbacks.onOpenGameList() },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(2, 3),
+                shape = segmentedCardShape(2, 4),
                 icon = Icons.Rounded.Refresh,
                 title = stringResource(R.string.settings_rerun_setup),
                 subtitle = stringResource(R.string.settings_rerun_setup_sub),
                 onClick = { callbacks.onRerunSetup() },
+            )
+            SettingsActionItem(
+                shape = segmentedCardShape(3, 4),
+                icon = Icons.Rounded.BugReport,
+                title = stringResource(R.string.settings_export_logs),
+                subtitle = stringResource(R.string.settings_export_logs_sub),
+                onClick = { callbacks.onExportLogs() },
             )
         }
 
