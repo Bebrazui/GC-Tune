@@ -29,24 +29,27 @@ android {
         compose true
     }
 
+    def ksFile = file('../../poc_gcrce/poc.keystore')
     signingConfigs {
         release {
-            storeFile file('../../poc_gcrce/poc.keystore')
-            storePassword 'android'
-            keyAlias 'gd'
-            keyPassword 'android'
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword 'android'
+                keyAlias 'gd'
+                keyPassword 'android'
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            signingConfig ksFile.exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
-            signingConfig signingConfigs.release
+            signingConfig ksFile.exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
         }
     }
