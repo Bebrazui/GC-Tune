@@ -130,7 +130,7 @@ public final class DiagLogger {
         try {
             SharedPreferences sp = ctx.getSharedPreferences("gctune_m3", Context.MODE_PRIVATE);
             sb.append("require_game=").append(sp.getBoolean("require_game", true))
-                    .append(", daemon=").append(sp.getBoolean("daemon", true))
+                    .append(", daemon_on=").append(sp.getBoolean("daemon_on", true))
                     .append(", timeout_sec=").append(sp.getInt("timeout_sec", 60))
                     .append(", lang=").append(LocaleHelper.getLang(ctx)).append('\n');
         } catch (Throwable ignored) {}
