@@ -191,20 +191,39 @@ public final class ApkInterceptDaemon {
 
     private static String stageIncomingUri(Uri data, String ext) {
         try {
+            File dir = new File(INBOX_DIR);
+            if (!dir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+            }
             String dst = INBOX_DIR + "/incoming" + ext;
             String qDst = singleQuote(dst);
             String qDir = singleQuote(INBOX_DIR);
             String scheme = data.getScheme();
-            String copyCmd;
             if ("file".equals(scheme) && data.getPath() != null) {
-                copyCmd = "mkdir -p " + qDir + " && cp -f " + singleQuote(data.getPath()) + " " + qDst + " && chmod 666 " + qDst;
+                // Fast Java copy (no subprocess spawn)
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(data.getPath());
+                     FileOutputStream fos = new FileOutputStream(dst)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
+                    fos.flush();
+                }
+                Runtime.getRuntime().exec(new String[]{
+                        "sh", "-c", "chmod 777 " + qDir + " && chmod 666 " + qDst
+                }).waitFor();
             } else {
-                copyCmd = "mkdir -p " + qDir + " && content read --uri " + singleQuote(data.toString()) + " > " + qDst + " && chmod 666 " + qDst;
+                String copyCmd = "mkdir -p " + qDir
+                        + " && chmod 777 " + qDir
+                        + " && content read --uri " + singleQuote(data.toString())
+                        + " > " + qDst
+                        + " && chmod 666 " + qDst;
+                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", copyCmd});
+                int rc = p.waitFor();
+                if (rc != 0) return null;
             }
-            Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", copyCmd});
-            int rc = p.waitFor();
             File f = new File(dst);
-            if (rc == 0 && f.isFile() && f.length() > 100) {
+            if (f.isFile() && f.length() > 100) {
                 return dst;
             }
         } catch (Throwable ignored) {}

@@ -280,6 +280,35 @@ private fun ApkInstallerDialog(
                     // Default installer toggle visible in empty state
                     DefaultInstallerCard(state = state, callbacks = callbacks)
 
+                    if (state.statusText.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (state.statusError) cs.errorContainer else cs.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            ) {
+                                if (state.statusError) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = cs.onErrorContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Text(
+                                    text = state.statusText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (state.statusError) cs.onErrorContainer else cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
                     // Saved install options (configured in-app, applied automatically in overlay)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
