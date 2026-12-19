@@ -214,6 +214,8 @@
     <string name="misc_assist_section">Trợ lý hệ thống</string>
     <string name="misc_pick_assist">Chọn trợ lý</string>
     <string name="misc_nav_assist">Giữ thanh điều hướng để mở trợ lý</string>
+    <string name="misc_power_assist">Nút nguồn mở trợ lý</string>
+    <string name="misc_power_assist_hint">Trợ lý hệ thống thay cho menu nguồn (không cần Shizuku)</string>
     <string name="misc_copilot_off">Tắt BlueLM Copilot trên thanh điều hướng</string>
     <string name="misc_tweaks_section">Tinh chỉnh hệ thống</string>
     <string name="misc_safe_vol_title">Tắt cảnh báo âm lượng tai nghe</string>

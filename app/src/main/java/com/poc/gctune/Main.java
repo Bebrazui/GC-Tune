@@ -975,6 +975,9 @@ public class Main extends ComponentActivity {
                 miscUiState.setNavAssistOn(enabled);
                 toggleNavAssistDaemon(enabled);
             }
+            @Override public void onTogglePowerAssist(boolean enabled) {
+                togglePowerAssistant(enabled);
+            }
             @Override public void onToggleCopilotOff(boolean enabled) {
                 try {
                     Settings.Global.putInt(cr, "system_navigation_wake_up_switch", enabled ? 0 : 1);
@@ -4688,12 +4691,15 @@ public class Main extends ComponentActivity {
                 byte[] pngBytes = readFileBytes(actPng);
                 byte[] webpBytes = readFileBytes(actWebp);
                 String shortName = prefs.getString("about_img_short", "CJo.webp");
-                String[] prefixes = {"", "res/", "res/drawable/",
+                String[] prefixes = {"", "res/", "drawable/", "res/drawable/",
                         "drawable-sw360dp-xxxhdpi/", "drawable-sw360dp-xxhdpi/",
                         "drawable-xxxhdpi/", "drawable-xxhdpi/"};
                 for (String p : prefixes) {
                     zos.putNextEntry(new ZipEntry(p + "about_phone_origin_os_img.png"));
                     zos.write(pngBytes);
+                    zos.closeEntry();
+                    zos.putNextEntry(new ZipEntry(p + "about_phone_origin_os_img.webp"));
+                    zos.write(webpBytes);
                     zos.closeEntry();
                     zos.putNextEntry(new ZipEntry(p + shortName));
                     zos.write(webpBytes);
@@ -6731,17 +6737,22 @@ public class Main extends ComponentActivity {
             final java.util.List<String> labels = new java.util.ArrayList<>();
             final java.util.List<String> pkgs = new java.util.ArrayList<>();
             final java.util.List<String> targets = new java.util.ArrayList<>();
+            labels.add("Circle to Search");
+            pkgs.add("com.google.android.googlequicksearchbox");
+            targets.add("cts");
+            labels.add("Gemini");
+            pkgs.add("com.google.android.googlequicksearchbox");
+            targets.add("gemini");
             for (android.content.pm.ResolveInfo ri : list) {
                 if (ri.activityInfo == null) continue;
                 String pkg = ri.activityInfo.packageName;
                 String cls = ri.activityInfo.name;
+                if ("com.google.android.googlequicksearchbox".equals(pkg)) continue;
                 CharSequence appName = pkg;
                 try { appName = pm.getApplicationLabel(ri.activityInfo.applicationInfo); } catch (Throwable ignored) {}
-                boolean isGoogle = "com.google.android.googlequicksearchbox".equals(pkg);
-                labels.add((isGoogle ? "Google / Gemini" : appName) + " — " + pkg);
+                labels.add(appName + " — " + pkg);
                 pkgs.add(pkg);
-                // Google uses native KEYCODE_ASSIST overlay; all others launch their ACTION_ASSIST overlay directly.
-                targets.add(isGoogle ? "system" : (pkg + "/" + cls));
+                targets.add(pkg + "/" + cls);
             }
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Ассистент на полоске")
@@ -6823,7 +6834,7 @@ public class Main extends ComponentActivity {
         if (miscUiState != null) miscUiState.setAssistStatus("Назначаю " + pkg + "…");
         StringBuilder sb = new StringBuilder();
         sb.append("printf %s '").append(target).append("' >/data/bbkcore/theme/.gct_nav.target 2>/dev/null; ");
-        if ("system".equals(target)) {
+        if ("system".equals(target) || "cts".equals(target) || "gemini".equals(target)) {
             sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; ");
             sb.append("cmd role add-role-holder --user 0 android.app.role.ASSISTANT ").append(pkg).append(" 2>&1; ");
         }
@@ -6840,6 +6851,33 @@ public class Main extends ComponentActivity {
                 miscAssistStatus.setText("На полоске теперь: " + label);
                 miscAssistStatus.setTextColor(Ui.ACCENT);
             }
+        }
+    }
+
+    private void togglePowerAssistant(boolean on) {
+        prefs.edit().putBoolean("power_assist_on", on).apply();
+        if (miscUiState != null) miscUiState.setPowerAssistOn(on);
+        int gVal = on ? 5 : 1;
+        int bbkVal = on ? 1 : 0;
+        boolean ok = false;
+        try {
+            Settings.Global.putInt(cr, "power_button_long_press", gVal);
+            Settings.Secure.putInt(cr, "bbk_power_assistant", bbkVal);
+            ok = true;
+        } catch (Throwable ignored) {}
+        String cmd = "settings put global power_button_long_press " + gVal
+                + "; settings put secure bbk_power_assistant " + bbkVal
+                + "; echo PWR_ASSIST=" + gVal;
+        if (!ok) {
+            ok = apply(cmd);
+        }
+        String msg = ok
+                ? (on ? "Кнопка питания: системный ассистент (Google / Gemini)" : "Кнопка питания: меню питания")
+                : "Не удалось изменить поведение кнопки питания";
+        if (miscUiState != null) miscUiState.setAssistStatus(msg);
+        if (miscAssistStatus != null) {
+            miscAssistStatus.setText(msg);
+            miscAssistStatus.setTextColor(ok ? Ui.ACCENT : Ui.ERROR);
         }
     }
 
@@ -7287,6 +7325,11 @@ public class Main extends ComponentActivity {
             miscUiState.setA11yFull(full);
             miscUiState.setA11yStatus(a11yTxt);
             miscUiState.setAssistantLabel(currentAssistantLabel());
+            boolean pwrAssist = prefs.getBoolean("power_assist_on", false);
+            try {
+                pwrAssist = Settings.Global.getInt(cr, "power_button_long_press", pwrAssist ? 5 : 1) == 5;
+            } catch (Throwable ignored) {}
+            miscUiState.setPowerAssistOn(pwrAssist);
         }
         if (miscHardenTarget != null) {
             miscHardenTarget.setText("Цель: " + hardenLbl);

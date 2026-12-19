@@ -96,7 +96,7 @@ public class NavAssistDaemon {
     private static Object voiceSvc;
     private static Method voiceShowMethod;
 
-    private static boolean triggerVoiceSession() {
+    private static boolean triggerVoiceSession(boolean gemini) {
         try {
             if (voiceSvc == null || voiceShowMethod == null) {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -116,17 +116,27 @@ public class NavAssistDaemon {
             if (voiceSvc == null || voiceShowMethod == null) return false;
             Bundle b = new Bundle();
             b.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
-            b.putInt("omni.entry_point", 1);
-            b.putBoolean("micts_trigger", true);
+            int flags;
+            String tag;
+            if (gemini) {
+                b.putInt("invocation_type", 6);
+                flags = 3;
+                tag = "voice_gemini";
+            } else {
+                b.putInt("omni.entry_point", 1);
+                b.putBoolean("micts_trigger", true);
+                flags = 7;
+                tag = "voice_cts";
+            }
             Object res = voiceShowMethod.getParameterCount() == 4
-                    ? voiceShowMethod.invoke(voiceSvc, null, b, 7, "hyperOS_home")
-                    : voiceShowMethod.invoke(voiceSvc, null, b, 7);
+                    ? voiceShowMethod.invoke(voiceSvc, null, b, flags, "hyperOS_home")
+                    : voiceShowMethod.invoke(voiceSvc, null, b, flags);
             if (Boolean.TRUE.equals(res)) {
-                log("FIRE voice_cts");
+                log("FIRE " + tag);
                 return true;
             }
         } catch (Throwable t) {
-            log("VOICE_CTS_ERR " + t);
+            log((gemini ? "VOICE_GEMINI_ERR " : "VOICE_CTS_ERR ") + t);
             voiceSvc = null;
             voiceShowMethod = null;
         }
@@ -148,9 +158,15 @@ public class NavAssistDaemon {
                     }
                 } catch (Throwable ignored) {}
                 String target = readTarget();
-                if (target == null || target.isEmpty() || "system".equals(target)) {
-                    if (!triggerVoiceSession()) {
-                        execDetached(new String[]{"input", "keyevent", "219"}, "system");
+                if ("none".equals(target)) {
+                    return;
+                } else if ("gemini".equals(target)) {
+                    if (!triggerVoiceSession(true)) {
+                        execDetached(new String[]{"input", "keyevent", "219"}, "gemini_fallback");
+                    }
+                } else if (target == null || target.isEmpty() || "system".equals(target) || "cts".equals(target)) {
+                    if (!triggerVoiceSession(false)) {
+                        execDetached(new String[]{"input", "keyevent", "219"}, "cts_fallback");
                     }
                 } else {
                     execDetached(new String[]{
