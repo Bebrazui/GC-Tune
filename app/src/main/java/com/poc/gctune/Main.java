@@ -975,9 +975,6 @@ public class Main extends ComponentActivity {
                 miscUiState.setNavAssistOn(enabled);
                 toggleNavAssistDaemon(enabled);
             }
-            @Override public void onTogglePowerAssist(boolean enabled) {
-                togglePowerAssistant(enabled);
-            }
             @Override public void onToggleCopilotOff(boolean enabled) {
                 try {
                     Settings.Global.putInt(cr, "system_navigation_wake_up_switch", enabled ? 0 : 1);
@@ -6854,33 +6851,6 @@ public class Main extends ComponentActivity {
         }
     }
 
-    private void togglePowerAssistant(boolean on) {
-        prefs.edit().putBoolean("power_assist_on", on).apply();
-        if (miscUiState != null) miscUiState.setPowerAssistOn(on);
-        int gVal = on ? 5 : 1;
-        int bbkVal = on ? 1 : 0;
-        boolean ok = false;
-        try {
-            Settings.Global.putInt(cr, "power_button_long_press", gVal);
-            Settings.Secure.putInt(cr, "bbk_power_assistant", bbkVal);
-            ok = true;
-        } catch (Throwable ignored) {}
-        String cmd = "settings put global power_button_long_press " + gVal
-                + "; settings put secure bbk_power_assistant " + bbkVal
-                + "; echo PWR_ASSIST=" + gVal;
-        if (!ok) {
-            ok = apply(cmd);
-        }
-        String msg = ok
-                ? (on ? "Кнопка питания: системный ассистент (Google / Gemini)" : "Кнопка питания: меню питания")
-                : "Не удалось изменить поведение кнопки питания";
-        if (miscUiState != null) miscUiState.setAssistStatus(msg);
-        if (miscAssistStatus != null) {
-            miscAssistStatus.setText(msg);
-            miscAssistStatus.setTextColor(ok ? Ui.ACCENT : Ui.ERROR);
-        }
-    }
-
     /** Toggle: sticky foreground service + watchdog alarm for GC Tune itself. */
     private void setKeepAlive(boolean on) {
         prefs.edit().putBoolean("keep_alive", on).apply();
@@ -7325,11 +7295,6 @@ public class Main extends ComponentActivity {
             miscUiState.setA11yFull(full);
             miscUiState.setA11yStatus(a11yTxt);
             miscUiState.setAssistantLabel(currentAssistantLabel());
-            boolean pwrAssist = prefs.getBoolean("power_assist_on", false);
-            try {
-                pwrAssist = Settings.Global.getInt(cr, "power_button_long_press", pwrAssist ? 5 : 1) == 5;
-            } catch (Throwable ignored) {}
-            miscUiState.setPowerAssistOn(pwrAssist);
         }
         if (miscHardenTarget != null) {
             miscHardenTarget.setText("Цель: " + hardenLbl);

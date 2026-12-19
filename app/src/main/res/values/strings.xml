@@ -214,8 +214,6 @@
     <string name="misc_assist_section">Системный ассистент</string>
     <string name="misc_pick_assist">Выбрать ассистента</string>
     <string name="misc_nav_assist">Зажатие полоски запускает ассистента</string>
-    <string name="misc_power_assist">Кнопка питания вызывает ассистента</string>
-    <string name="misc_power_assist_hint">Системный ассистент вместо меню питания (без Shizuku)</string>
     <string name="misc_copilot_off">Отключить BlueLM Copilot на полоске</string>
     <string name="misc_tweaks_section">Системные твики</string>
     <string name="misc_safe_vol_title">Убрать лимит громкости в наушниках</string>

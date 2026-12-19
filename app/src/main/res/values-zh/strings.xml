@@ -214,8 +214,6 @@
     <string name="misc_assist_section">系统语音助手</string>
     <string name="misc_pick_assist">选择助手</string>
     <string name="misc_nav_assist">长按底部导航条启动助手</string>
-    <string name="misc_power_assist">长按电源键启动助手</string>
-    <string name="misc_power_assist_hint">使用系统助手替代电源菜单（无需 Shizuku）</string>
     <string name="misc_copilot_off">关闭导航条上的蓝心小V</string>
     <string name="misc_tweaks_section">系统微调</string>
     <string name="misc_safe_vol_title">关闭耳机高音量提示</string>

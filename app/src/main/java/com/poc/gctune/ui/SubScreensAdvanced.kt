@@ -981,7 +981,6 @@ class MiscUiState {
 
     var assistantLabel by mutableStateOf("")
     var navAssistOn by mutableStateOf(false)
-    var powerAssistOn by mutableStateOf(false)
     var copilotDisabled by mutableStateOf(false)
     var assistStatus by mutableStateOf("")
 
@@ -1005,7 +1004,6 @@ interface MiscCallbacks {
 
     fun onPickAssistant()
     fun onToggleNavAssist(enabled: Boolean)
-    fun onTogglePowerAssist(enabled: Boolean)
     fun onToggleCopilotOff(enabled: Boolean)
 
     fun onToggleSafeVol(enabled: Boolean)
@@ -1169,27 +1167,6 @@ fun MiscScreen(
                     Switch(
                         checked = state.navAssistOn,
                         onCheckedChange = { callbacks.onToggleNavAssist(it) },
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.misc_power_assist),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = cs.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.misc_power_assist_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = state.powerAssistOn,
-                        onCheckedChange = { callbacks.onTogglePowerAssist(it) },
                     )
                 }
                 Row(
