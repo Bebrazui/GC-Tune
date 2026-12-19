@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
@@ -160,6 +161,7 @@ interface MainShellCallbacks {
     fun onOpenFonts()
     fun onOpenMisc()
     fun onOpenModules()
+    fun onOpenApkInstaller()
     fun onToggleRequireGame(enabled: Boolean)
     fun onToggleDaemon(enabled: Boolean)
     fun onChangeTimeout(sec: Int)
@@ -803,6 +805,13 @@ private data class HubRowSpec(
 private fun CustomizeHubTab(callbacks: MainShellCallbacks) {
     val cs = MaterialTheme.colorScheme
     val secondarySections = listOf(
+        HubRowSpec(
+            icon = Icons.Rounded.InstallMobile,
+            shape = MaterialShapes.Sunny.toShape(),
+            titleRes = R.string.apk_title,
+            subRes = R.string.apk_hub_sub,
+            onClick = { callbacks.onOpenApkInstaller() },
+        ),
         HubRowSpec(
             icon = Icons.Rounded.Apps,
             shape = MaterialShapes.SoftBurst.toShape(),

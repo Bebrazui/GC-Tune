@@ -241,4 +241,38 @@
     <string name="modules_terminal_done">完成</string>
     <string name="modules_terminal_copy">复制日志</string>
     <string name="modules_terminal_cancel">取消</string>
+
+    <!-- APK Installer -->
+    <string name="apk_title">APK 安装器</string>
+    <string name="apk_hub_sub">无验证安装 .apk、.apks 与 .xapk</string>
+    <string name="apk_default_title">设为默认安装器</string>
+    <string name="apk_default_sub">直接打开 .apk，跳过选择弹窗</string>
+    <string name="apk_opts_title">安装选项</string>
+    <string name="apk_default_warn">卸载 GC Tune 前请先关闭，否则需通过 ADB 恢复系统安装器。</string>
+    <string name="apk_parsing">正在解析安装包…</string>
+    <string name="apk_empty_title">选择安装包</string>
+    <string name="apk_empty_sub">支持 .apk、.apks、.xapk 与 .apkm</string>
+    <string name="apk_pick_btn">选择文件</string>
+    <string name="apk_parse_err">解析失败：%1$s</string>
+    <string name="apk_kind_new">全新安装</string>
+    <string name="apk_kind_update">版本更新</string>
+    <string name="apk_kind_downgrade">版本降级</string>
+    <string name="apk_kind_same">重新安装</string>
+    <string name="apk_meta_size">大小</string>
+    <string name="apk_meta_contents">包含</string>
+    <string name="apk_meta_splits_fmt">APK：%1$d</string>
+    <string name="apk_meta_obb_fmt">OBB：%1$d</string>
+    <string name="apk_opt_downgrade">允许降级安装</string>
+    <string name="apk_opt_downgrade_sub">保留数据安装旧版本</string>
+    <string name="apk_opt_bypass_sdk">绕过低 targetSdk 限制</string>
+    <string name="apk_opt_bypass_sdk_sub">兼容 Android 14–16 安装旧应用</string>
+    <string name="apk_opt_grant_all">自动授予全部权限</string>
+    <string name="apk_opt_grant_all_sub">安装时授予运行时权限</string>
+    <string name="apk_opt_test">允许测试包</string>
+    <string name="apk_opt_test_sub">允许安装 testOnly 应用</string>
+    <string name="apk_perms_fmt">权限（%1$d）</string>
+    <string name="apk_install_btn">安装</string>
+    <string name="apk_installing">正在安装…</string>
+    <string name="apk_install_ok">安装成功</string>
+    <string name="apk_open_app">打开应用</string>
 </resources>

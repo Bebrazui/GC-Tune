@@ -241,4 +241,38 @@
     <string name="modules_terminal_done">Xong</string>
     <string name="modules_terminal_copy">Sao chép</string>
     <string name="modules_terminal_cancel">Hủy</string>
+
+    <!-- APK Installer -->
+    <string name="apk_title">Trình cài đặt APK</string>
+    <string name="apk_hub_sub">Cài .apk, .apks và .xapk không qua kiểm tra vivo</string>
+    <string name="apk_default_title">Trình cài đặt mặc định</string>
+    <string name="apk_default_sub">Mở .apk trực tiếp, không hiện hộp chọn</string>
+    <string name="apk_opts_title">Tùy chọn cài đặt</string>
+    <string name="apk_default_warn">Tắt mục này trước khi gỡ GC Tune, nếu không cần ADB để bật lại trình cài đặt gốc.</string>
+    <string name="apk_parsing">Đang đọc gói…</string>
+    <string name="apk_empty_title">Chọn tệp cài đặt</string>
+    <string name="apk_empty_sub">Hỗ trợ .apk, .apks, .xapk và .apkm</string>
+    <string name="apk_pick_btn">Chọn tệp</string>
+    <string name="apk_parse_err">Lỗi đọc gói: %1$s</string>
+    <string name="apk_kind_new">Cài mới</string>
+    <string name="apk_kind_update">Cập nhật</string>
+    <string name="apk_kind_downgrade">Hạ phiên bản</string>
+    <string name="apk_kind_same">Cài lại</string>
+    <string name="apk_meta_size">Dung lượng</string>
+    <string name="apk_meta_contents">Thành phần</string>
+    <string name="apk_meta_splits_fmt">APK: %1$d</string>
+    <string name="apk_meta_obb_fmt">OBB: %1$d</string>
+    <string name="apk_opt_downgrade">Cho phép hạ phiên bản</string>
+    <string name="apk_opt_downgrade_sub">Cài bản cũ mà không xóa dữ liệu</string>
+    <string name="apk_opt_bypass_sdk">Bỏ qua giới hạn targetSdk thấp</string>
+    <string name="apk_opt_bypass_sdk_sub">Cài ứng dụng cũ trên Android 14–16</string>
+    <string name="apk_opt_grant_all">Cấp mọi quyền</string>
+    <string name="apk_opt_grant_all_sub">Tự động cấp quyền runtime</string>
+    <string name="apk_opt_test">Cho phép bản thử nghiệm</string>
+    <string name="apk_opt_test_sub">Cho phép gói có cờ testOnly</string>
+    <string name="apk_perms_fmt">Quyền (%1$d)</string>
+    <string name="apk_install_btn">Cài đặt</string>
+    <string name="apk_installing">Đang cài đặt…</string>
+    <string name="apk_install_ok">Cài đặt thành công</string>
+    <string name="apk_open_app">Mở ứng dụng</string>
 </resources>

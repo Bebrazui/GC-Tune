@@ -29,27 +29,29 @@ android {
         compose true
     }
 
-    def ksFile = file('../../poc_gcrce/poc.keystore')
+    def ksPath = System.getenv('GCTUNE_KEYSTORE')
+    def ksFile = ksPath ? file(ksPath) : null
+    def hasReleaseKs = ksFile != null && ksFile.exists()
     signingConfigs {
         release {
-            if (ksFile.exists()) {
+            if (hasReleaseKs) {
                 storeFile ksFile
-                storePassword 'android'
-                keyAlias 'gd'
-                keyPassword 'android'
+                storePassword System.getenv('GCTUNE_STORE_PASSWORD') ?: ''
+                keyAlias System.getenv('GCTUNE_KEY_ALIAS') ?: ''
+                keyPassword System.getenv('GCTUNE_KEY_PASSWORD') ?: ''
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig ksFile.exists() ? signingConfigs.release : signingConfigs.debug
+            signingConfig hasReleaseKs ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
-            signingConfig ksFile.exists() ? signingConfigs.release : signingConfigs.debug
+            signingConfig hasReleaseKs ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
         }
     }

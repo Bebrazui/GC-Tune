@@ -45,6 +45,37 @@
         <activity android:name=".MiscActivity" android:exported="false" />
         <activity android:name=".FontActivity" android:exported="false" />
         <activity android:name=".ModulesActivity" android:exported="false" />
+        <activity
+            android:name=".ApkInstallerActivity"
+            android:exported="true"
+            android:theme="@style/Theme.ApkDialog"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="false"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.INSTALL_PACKAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="*/apk.1" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.apk" />
+                <data android:pathPattern=".*\\.apks" />
+                <data android:pathPattern=".*\\.xapk" />
+                <data android:pathPattern=".*\\.apkm" />
+            </intent-filter>
+        </activity>
         <activity android:name=".PrefsActivity" android:exported="false" />
         <!-- owns layer + ACK receiver + wake retries while a command is pending -->
         <service android:name=".ChannelService" android:exported="false" />

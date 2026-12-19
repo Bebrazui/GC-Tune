@@ -1,0 +1,288 @@
+package com.poc.gctune;
+
+import android.app.ActivityManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcel;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Method;
+import java.util.List;
+
+/**
+ * Lightweight uid 1000 daemon launched via:
+ *   CLASSPATH=<gctune.apk> setsid app_process / com.poc.gctune.ApkInterceptDaemon
+ *
+ * Keeps com.android.packageinstaller/.InstallStart ENABLED so adb install / pm install
+ * never hangs on OriginOS. Watches task stack via IActivityTaskManager; when a user
+ * taps an .apk and InstallStart/InstallStaging/PackageInstallerActivity opens:
+ *   1. Stages the APK bytes into apk_inbox (readable by GC Tune without URI grant issues).
+ *   2. Removes the stock installer task and force-stops com.android.packageinstaller.
+ *   3. Opens GC Tune's compact floating ApkInstallerActivity with the staged file:// URI.
+ */
+public final class ApkInterceptDaemon {
+
+    private static final String PID_FILE = "/data/bbkcore/theme/.gct_apk.pid";
+    public static final String FLAG_FILE = "/data/bbkcore/theme/.gct_apk.on";
+    private static final String INBOX_DIR = "/storage/emulated/0/Android/data/com.poc.gctune/files/apk_inbox";
+    private static final String STOCK_PKG = "com.android.packageinstaller";
+    private static final String TARGET_PKG = "com.poc.gctune";
+    private static final String TARGET_ACT = "com.poc.gctune.ApkInstallerActivity";
+
+    private static Object atm;
+    private static Method getTasksMethod;
+    private static Method removeTaskMethod;
+    private static int lastTaskId = -1;
+    private static String lastUri = "";
+    private static long lastHandleMs = 0L;
+
+    public static void main(String[] args) {
+        try {
+            Looper.prepareMainLooper();
+            writePid();
+
+            atm = getServiceInterface("activity_task", "android.app.IActivityTaskManager$Stub");
+            if (atm == null) {
+                System.err.println("NO_ATM");
+                System.exit(1);
+            }
+
+            for (Method m : atm.getClass().getMethods()) {
+                if ("getTasks".equals(m.getName()) && m.getParameterTypes().length >= 1) {
+                    if (getTasksMethod == null || m.getParameterTypes().length < getTasksMethod.getParameterTypes().length) {
+                        getTasksMethod = m;
+                    }
+                } else if ("removeTask".equals(m.getName()) && m.getParameterTypes().length == 1) {
+                    removeTaskMethod = m;
+                }
+            }
+
+            Class<?> listenerCls = Class.forName("android.app.ITaskStackListener");
+            Class<?> stubCls = Class.forName("android.app.ITaskStackListener$Stub");
+            final String descriptor = listenerCls.getName();
+
+            Binder listenerBinder = new Binder() {
+                @Override
+                protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+                    if (code == INTERFACE_TRANSACTION) {
+                        if (reply != null) reply.writeString(descriptor);
+                        return true;
+                    }
+                    checkTopTask();
+                    if (reply != null) reply.writeNoException();
+                    return true;
+                }
+            };
+
+            Object listenerProxy = stubCls.getMethod("asInterface", IBinder.class)
+                    .invoke(null, listenerBinder);
+            Method reg = atm.getClass().getMethod("registerTaskStackListener", listenerCls);
+            reg.invoke(atm, listenerProxy);
+
+            new Thread(() -> {
+                while (true) {
+                    try {
+                        Thread.sleep(2500L);
+                        if (!new File(FLAG_FILE).exists()) {
+                            System.exit(0);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }, "gct-apk-watchdog").start();
+
+            System.out.println("APK_INTERCEPT_READY");
+            Looper.loop();
+        } catch (Throwable t) {
+            t.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+
+    private static synchronized void checkTopTask() {
+        try {
+            if (!new File(FLAG_FILE).exists()) {
+                System.exit(0);
+            }
+            if (getTasksMethod == null) return;
+            List<ActivityManager.RunningTaskInfo> tasks = invokeGetTasks(6);
+            if (tasks == null || tasks.isEmpty()) return;
+
+            for (ActivityManager.RunningTaskInfo ti : tasks) {
+                if (ti == null || ti.baseIntent == null) continue;
+                boolean isStock = isStockInstaller(ti.baseActivity) || isStockInstaller(ti.topActivity);
+                if (!isStock) continue;
+
+                Intent src = ti.baseIntent;
+                String action = src.getAction();
+                Uri data = src.getData();
+                if (data == null) continue;
+                if (!Intent.ACTION_VIEW.equals(action) && !Intent.ACTION_INSTALL_PACKAGE.equals(action)) {
+                    continue;
+                }
+                String scheme = data.getScheme();
+                if (!"content".equals(scheme) && !"file".equals(scheme)) continue;
+
+                String type = src.getType();
+                String uriStr = data.toString();
+                String lower = uriStr.toLowerCase();
+                boolean looksApk = (type != null && (type.contains("package-archive") || type.contains("apk.1")))
+                        || lower.endsWith(".apk") || lower.endsWith(".apks")
+                        || lower.endsWith(".xapk") || lower.endsWith(".apkm")
+                        || lower.contains(".apk?");
+                if (!looksApk) continue;
+
+                long now = System.currentTimeMillis();
+                if (ti.taskId == lastTaskId && (now - lastHandleMs) < 1500L) return;
+                if (uriStr.equals(lastUri) && (now - lastHandleMs) < 1000L) return;
+                lastTaskId = ti.taskId;
+                lastUri = uriStr;
+                lastHandleMs = now;
+
+                // 1. Dismiss stock installer task & stop its process immediately
+                try {
+                    if (removeTaskMethod != null) {
+                        removeTaskMethod.invoke(atm, ti.taskId);
+                    }
+                } catch (Throwable ignored) {}
+                killStockInstallerUi();
+
+                // 2. Stage bytes directly as uid 1000 so GC Tune has zero URI permission issues
+                String origName = extractFileName(data);
+                String ext = detectExt(origName);
+                String stagedPath = stageIncomingUri(data, ext);
+
+                // 3. Launch GC Tune's compact floating ApkInstallerActivity
+                if (stagedPath != null) {
+                    launchOverlay("file://" + stagedPath,
+                            type != null ? type : "application/vnd.android.package-archive",
+                            origName);
+                } else {
+                    // Fallback: pass original URI directly with read grant attempt
+                    grantUriRead(data);
+                    launchOverlay(uriStr,
+                            type != null ? type : "application/vnd.android.package-archive",
+                            origName);
+                }
+                break;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isStockInstaller(ComponentName cn) {
+        if (cn == null || !STOCK_PKG.equals(cn.getPackageName())) return false;
+        String cls = cn.getClassName();
+        return cls.endsWith("InstallStart")
+                || cls.endsWith("InstallStaging")
+                || cls.endsWith("PackageInstallerActivity");
+    }
+
+    private static void killStockInstallerUi() {
+        try {
+            Runtime.getRuntime().exec(new String[]{
+                    "sh", "-c", "am force-stop " + STOCK_PKG + " >/dev/null 2>&1"
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    private static String stageIncomingUri(Uri data, String ext) {
+        try {
+            String dst = INBOX_DIR + "/incoming" + ext;
+            String qDst = singleQuote(dst);
+            String qDir = singleQuote(INBOX_DIR);
+            String scheme = data.getScheme();
+            String copyCmd;
+            if ("file".equals(scheme) && data.getPath() != null) {
+                copyCmd = "mkdir -p " + qDir + " && cp -f " + singleQuote(data.getPath()) + " " + qDst + " && chmod 666 " + qDst;
+            } else {
+                copyCmd = "mkdir -p " + qDir + " && content read --uri " + singleQuote(data.toString()) + " > " + qDst + " && chmod 666 " + qDst;
+            }
+            Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", copyCmd});
+            int rc = p.waitFor();
+            File f = new File(dst);
+            if (rc == 0 && f.isFile() && f.length() > 100) {
+                return dst;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static void grantUriRead(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) return;
+        try {
+            Runtime.getRuntime().exec(new String[]{
+                    "sh", "-c",
+                    "cmd activity grant-uri-permission " + TARGET_PKG + " " + singleQuote(uri.toString()) + " read >/dev/null 2>&1 || true"
+            }).waitFor();
+        } catch (Throwable ignored) {}
+    }
+
+    private static void launchOverlay(String uriStr, String type, String origName) {
+        try {
+            String cmd = "am start -n " + TARGET_PKG + "/" + TARGET_ACT
+                    + " -a android.intent.action.VIEW"
+                    + " -d " + singleQuote(uriStr)
+                    + " -t " + singleQuote(type)
+                    + " --es orig_name " + singleQuote(origName)
+                    + " --ez overlay_mode true"
+                    + " -f 0x14000001 >/dev/null 2>&1";
+            Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+        } catch (Throwable ignored) {}
+    }
+
+    private static String extractFileName(Uri uri) {
+        String last = uri.getLastPathSegment();
+        if (last != null && !last.isEmpty()) {
+            int slash = last.lastIndexOf('/');
+            return slash >= 0 ? last.substring(slash + 1) : last;
+        }
+        return "package.apk";
+    }
+
+    private static String detectExt(String name) {
+        String lower = name.toLowerCase();
+        if (lower.endsWith(".xapk")) return ".xapk";
+        if (lower.endsWith(".apks")) return ".apks";
+        if (lower.endsWith(".apkm")) return ".apkm";
+        return ".apk";
+    }
+
+    private static String singleQuote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<ActivityManager.RunningTaskInfo> invokeGetTasks(int max) throws Exception {
+        Class<?>[] pt = getTasksMethod.getParameterTypes();
+        Object[] args = new Object[pt.length];
+        args[0] = max;
+        for (int i = 1; i < pt.length; i++) {
+            if (pt[i] == boolean.class) args[i] = false;
+            else if (pt[i] == int.class) args[i] = 0;
+        }
+        return (List<ActivityManager.RunningTaskInfo>) getTasksMethod.invoke(atm, args);
+    }
+
+    private static Object getServiceInterface(String name, String stubClassName) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, name);
+            if (b == null) return null;
+            Class<?> stub = Class.forName(stubClassName);
+            return stub.getMethod("asInterface", IBinder.class).invoke(null, b);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void writePid() {
+        try (FileOutputStream fos = new FileOutputStream(PID_FILE)) {
+            int pid = android.os.Process.myPid();
+            fos.write(String.valueOf(pid).getBytes());
+        } catch (Throwable ignored) {}
+    }
+}

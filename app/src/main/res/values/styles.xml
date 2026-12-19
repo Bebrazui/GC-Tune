@@ -7,4 +7,17 @@
         <item name="android:windowBackground">#0A120D</item><item name="android:statusBarColor">#0A120D</item>
         <item name="android:navigationBarColor">#0A120D</item><item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <style name="Theme.ApkDialog" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.48</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
 </resources>

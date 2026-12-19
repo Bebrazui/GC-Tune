@@ -241,4 +241,38 @@
     <string name="modules_terminal_done">Готово</string>
     <string name="modules_terminal_copy">Копировать</string>
     <string name="modules_terminal_cancel">Отмена</string>
+
+    <!-- APK Installer -->
+    <string name="apk_title">Установщик APK</string>
+    <string name="apk_hub_sub">Установка .apk, .apks и .xapk без проверок vivo</string>
+    <string name="apk_default_title">Установщик по умолчанию</string>
+    <string name="apk_default_sub">Открывать .apk сразу без окна выбора</string>
+    <string name="apk_opts_title">Параметры установки</string>
+    <string name="apk_default_warn">Выключите перед удалением GC Tune, иначе стоковый установщик вернётся только через ADB.</string>
+    <string name="apk_parsing">Чтение пакета…</string>
+    <string name="apk_empty_title">Выберите пакет</string>
+    <string name="apk_empty_sub">Поддерживаются .apk, .apks, .xapk и .apkm</string>
+    <string name="apk_pick_btn">Выбрать файл</string>
+    <string name="apk_parse_err">Ошибка чтения пакета: %1$s</string>
+    <string name="apk_kind_new">Новое</string>
+    <string name="apk_kind_update">Обновление</string>
+    <string name="apk_kind_downgrade">Откат версии</string>
+    <string name="apk_kind_same">Переустановка</string>
+    <string name="apk_meta_size">Размер</string>
+    <string name="apk_meta_contents">Состав</string>
+    <string name="apk_meta_splits_fmt">APK: %1$d</string>
+    <string name="apk_meta_obb_fmt">OBB: %1$d</string>
+    <string name="apk_opt_downgrade">Разрешить откат версии</string>
+    <string name="apk_opt_downgrade_sub">Понизить версию без удаления данных</string>
+    <string name="apk_opt_bypass_sdk">Обход старого targetSdk</string>
+    <string name="apk_opt_bypass_sdk_sub">Для старых APK на Android 14–16</string>
+    <string name="apk_opt_grant_all">Выдать все разрешения</string>
+    <string name="apk_opt_grant_all_sub">Автоматически разрешить runtime-права</string>
+    <string name="apk_opt_test">Разрешить test-сборки</string>
+    <string name="apk_opt_test_sub">Пакеты с флагом testOnly</string>
+    <string name="apk_perms_fmt">Разрешения (%1$d)</string>
+    <string name="apk_install_btn">Установить</string>
+    <string name="apk_installing">Установка…</string>
+    <string name="apk_install_ok">Установлено успешно</string>
+    <string name="apk_open_app">Открыть приложение</string>
 </resources>

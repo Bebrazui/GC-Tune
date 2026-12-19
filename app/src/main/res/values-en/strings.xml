@@ -241,4 +241,38 @@
     <string name="modules_terminal_done">Done</string>
     <string name="modules_terminal_copy">Copy log</string>
     <string name="modules_terminal_cancel">Cancel</string>
+
+    <!-- APK Installer -->
+    <string name="apk_title">APK Installer</string>
+    <string name="apk_hub_sub">Install .apk, .apks and .xapk without vivo checks</string>
+    <string name="apk_default_title">Default installer</string>
+    <string name="apk_default_sub">Open .apk directly without chooser</string>
+    <string name="apk_opts_title">Install options</string>
+    <string name="apk_default_warn">Disable before uninstalling GC Tune, otherwise stock installer needs ADB to re-enable.</string>
+    <string name="apk_parsing">Reading package…</string>
+    <string name="apk_empty_title">Select a package</string>
+    <string name="apk_empty_sub">Supports .apk, .apks, .xapk and .apkm</string>
+    <string name="apk_pick_btn">Choose file</string>
+    <string name="apk_parse_err">Failed to read package: %1$s</string>
+    <string name="apk_kind_new">New install</string>
+    <string name="apk_kind_update">Update</string>
+    <string name="apk_kind_downgrade">Downgrade</string>
+    <string name="apk_kind_same">Reinstall</string>
+    <string name="apk_meta_size">Size</string>
+    <string name="apk_meta_contents">Contents</string>
+    <string name="apk_meta_splits_fmt">APK: %1$d</string>
+    <string name="apk_meta_obb_fmt">OBB: %1$d</string>
+    <string name="apk_opt_downgrade">Allow downgrade</string>
+    <string name="apk_opt_downgrade_sub">Install older version without clearing data</string>
+    <string name="apk_opt_bypass_sdk">Bypass low targetSdk</string>
+    <string name="apk_opt_bypass_sdk_sub">Install older apps on Android 14–16</string>
+    <string name="apk_opt_grant_all">Grant all permissions</string>
+    <string name="apk_opt_grant_all_sub">Auto-grant runtime permissions</string>
+    <string name="apk_opt_test">Allow test builds</string>
+    <string name="apk_opt_test_sub">Allow packages marked testOnly</string>
+    <string name="apk_perms_fmt">Permissions (%1$d)</string>
+    <string name="apk_install_btn">Install</string>
+    <string name="apk_installing">Installing…</string>
+    <string name="apk_install_ok">Installed successfully</string>
+    <string name="apk_open_app">Open app</string>
 </resources>

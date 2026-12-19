@@ -13,6 +13,11 @@ local.properties
 # Backups & temp files
 *.bak
 *.tmp
+*_old.java
+*_dump.xml
+dump_err.xml
+window_dump.xml
+*.tgz
 *~
 
 # Temporary test images and logs

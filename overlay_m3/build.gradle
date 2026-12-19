@@ -14,22 +14,27 @@ android {
         versionName '1.0'
     }
 
+    def ksPath = System.getenv('GCTUNE_KEYSTORE')
+    def ksFile = ksPath ? file(ksPath) : null
+    def hasReleaseKs = ksFile != null && ksFile.exists()
     signingConfigs {
         release {
-            storeFile file('../../poc_gcrce/poc.keystore')
-            storePassword 'android'
-            keyAlias 'gd'
-            keyPassword 'android'
+            if (hasReleaseKs) {
+                storeFile ksFile
+                storePassword System.getenv('GCTUNE_STORE_PASSWORD') ?: ''
+                keyAlias System.getenv('GCTUNE_KEY_ALIAS') ?: ''
+                keyPassword System.getenv('GCTUNE_KEY_PASSWORD') ?: ''
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            signingConfig hasReleaseKs ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
         }
         debug {
-            signingConfig signingConfigs.release
+            signingConfig hasReleaseKs ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
         }
     }
