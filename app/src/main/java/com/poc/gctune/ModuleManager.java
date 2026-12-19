@@ -244,6 +244,11 @@ public final class ModuleManager {
      * Injects ui_print() and chooseport() helpers backed by ModuleSessionServer when streamPort > 0.
      */
     public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable, int streamPort) throws IOException {
+        return buildToggleCommand(ctx, mod, enable, streamPort, false);
+    }
+
+    public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable,
+                                            int streamPort, boolean skipSettingsOverlay) throws IOException {
         StringBuilder sb = new StringBuilder();
         File modDir = new File(rootDir(ctx), mod.id);
 
@@ -258,6 +263,7 @@ public final class ModuleManager {
 
         if (enable) {
             for (String pkg : mod.overlayPackages) {
+                if (skipSettingsOverlay && "com.android.settings".equals(pkg)) continue;
                 File pkgDir = new File(new File(modDir, "overlays"), pkg);
                 if (!pkgDir.isDirectory()) continue;
                 File stageDir = new File(Environment.getExternalStoragePublicDirectory(
@@ -283,6 +289,7 @@ public final class ModuleManager {
             sb.append("echo MOD_OK:").append(mod.id).append(":ON");
         } else {
             for (String pkg : mod.overlayPackages) {
+                if (skipSettingsOverlay && "com.android.settings".equals(pkg)) continue;
                 sb.append("rm -f '/data/bbkcore/theme/").append(pkg).append("'; ");
                 if ("com.android.systemui".equals(pkg)) {
                     sb.append("am crash com.android.systemui >/dev/null 2>&1; ");
@@ -298,6 +305,50 @@ public final class ModuleManager {
             sb.append("echo MOD_OK:").append(mod.id).append(":OFF");
         }
         return sb.toString();
+    }
+
+    /**
+     * Collects &lt;string name="..."&gt; entries from overlays/&lt;pkg&gt;/theme_values.xml
+     * of all enabled modules so they merge cleanly with Settings theme colors and About photo.
+     */
+    public static java.util.LinkedHashMap<String, String> collectOverlayStrings(
+            Context ctx, String pkg, String overrideId, boolean overrideEnabled) {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        File root = rootDir(ctx);
+        File[] dirs = root.listFiles();
+        if (dirs == null) return out;
+        java.util.Arrays.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        for (File dir : dirs) {
+            if (!dir.isDirectory()) continue;
+            String id = dir.getName();
+            boolean enabled = (overrideId != null && overrideId.equals(id))
+                    ? overrideEnabled : isEnabled(ctx, id);
+            if (!enabled) continue;
+            File xml = new File(new File(new File(dir, "overlays"), pkg), "theme_values.xml");
+            if (!xml.isFile()) continue;
+            parseThemeStrings(xml, out);
+        }
+        return out;
+    }
+
+    private static void parseThemeStrings(File xmlFile, java.util.Map<String, String> out) {
+        try (FileInputStream fis = new FileInputStream(xmlFile)) {
+            org.xmlpull.v1.XmlPullParser p = android.util.Xml.newPullParser();
+            p.setInput(fis, "UTF-8");
+            int ev = p.getEventType();
+            while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (ev == org.xmlpull.v1.XmlPullParser.START_TAG && "string".equals(p.getName())) {
+                    String name = p.getAttributeValue(null, "name");
+                    if (name != null && !name.isEmpty()) {
+                        String text = p.nextText();
+                        if (text != null && !text.isEmpty()) {
+                            out.put(name, text);
+                        }
+                    }
+                }
+                ev = p.next();
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static Bitmap loadIcon(File dir) {

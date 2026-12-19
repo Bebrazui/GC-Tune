@@ -1167,7 +1167,27 @@ public class Main extends ComponentActivity {
 
         String cmd;
         try {
-            cmd = ModuleManager.buildToggleCommand(this, mod, enable, streamPort);
+            boolean touchesSettings = mod.overlayPackages.contains("com.android.settings");
+            String settingsPrefix = "";
+            if (touchesSettings) {
+                modOverlayOverrideId = mod.id;
+                modOverlayOverrideOn = enable;
+                String stagedZip;
+                try {
+                    stagedZip = stageUnifiedSettingsThemeZip();
+                } finally {
+                    modOverlayOverrideId = null;
+                }
+                settingsPrefix = (stagedZip == null)
+                        ? "rm -f /data/bbkcore/theme/com.android.settings; "
+                        : "rm -f /data/bbkcore/theme/com.android.settings "
+                        + "&& cp '" + stagedZip + "' /data/bbkcore/theme/com.android.settings "
+                        + "&& chmod 644 /data/bbkcore/theme/com.android.settings "
+                        + "&& rm -f '" + stagedZip + "'; ";
+                settingsPrefix += "am force-stop com.android.settings >/dev/null 2>&1; ";
+                appendTermLine("- Merged com.android.settings overlay (colors + About photo + strings)");
+            }
+            cmd = settingsPrefix + ModuleManager.buildToggleCommand(this, mod, enable, streamPort, touchesSettings);
         } catch (Throwable t) {
             closeModuleServer();
             appendTermLine("! ERROR: " + t.getMessage());
@@ -4446,8 +4466,13 @@ public class Main extends ComponentActivity {
         return getSharedPreferences("gctune_settings_strings", MODE_PRIVATE);
     }
 
+    private String modOverlayOverrideId = null;
+    private boolean modOverlayOverrideOn = false;
+
     private java.util.LinkedHashMap<String, String> collectSettingsStrings() {
-        java.util.LinkedHashMap<String, String> map = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String> map =
+                ModuleManager.collectOverlayStrings(this, "com.android.settings",
+                        modOverlayOverrideId, modOverlayOverrideOn);
         for (java.util.Map.Entry<String, ?> en : customStrPrefs().getAll().entrySet()) {
             Object v = en.getValue();
             if (v instanceof String) {
