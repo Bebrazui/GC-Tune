@@ -1,5 +1,7 @@
 import android.graphics.Point;
+import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
@@ -91,6 +93,46 @@ public class NavAssistDaemon {
         t.start();
     }
 
+    private static Object voiceSvc;
+    private static Method voiceShowMethod;
+
+    private static boolean triggerVoiceSession() {
+        try {
+            if (voiceSvc == null || voiceShowMethod == null) {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                IBinder binder = (IBinder) sm.getMethod("getService", String.class)
+                        .invoke(null, "voiceinteraction");
+                if (binder == null) return false;
+                Class<?> stub = Class.forName("com.android.internal.app.IVoiceInteractionManagerService$Stub");
+                voiceSvc = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+                Class<?> iface = Class.forName("com.android.internal.app.IVoiceInteractionManagerService");
+                for (Method m : iface.getMethods()) {
+                    if ("showSessionFromSession".equals(m.getName())) {
+                        voiceShowMethod = m;
+                        break;
+                    }
+                }
+            }
+            if (voiceSvc == null || voiceShowMethod == null) return false;
+            Bundle b = new Bundle();
+            b.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
+            b.putInt("omni.entry_point", 1);
+            b.putBoolean("micts_trigger", true);
+            Object res = voiceShowMethod.getParameterCount() == 4
+                    ? voiceShowMethod.invoke(voiceSvc, null, b, 7, "hyperOS_home")
+                    : voiceShowMethod.invoke(voiceSvc, null, b, 7);
+            if (Boolean.TRUE.equals(res)) {
+                log("FIRE voice_cts");
+                return true;
+            }
+        } catch (Throwable t) {
+            log("VOICE_CTS_ERR " + t);
+            voiceSvc = null;
+            voiceShowMethod = null;
+        }
+        return false;
+    }
+
     private static final Runnable fireAssist = new Runnable() {
         @Override
         public void run() {
@@ -107,7 +149,9 @@ public class NavAssistDaemon {
                 } catch (Throwable ignored) {}
                 String target = readTarget();
                 if (target == null || target.isEmpty() || "system".equals(target)) {
-                    execDetached(new String[]{"input", "keyevent", "219"}, "system");
+                    if (!triggerVoiceSession()) {
+                        execDetached(new String[]{"input", "keyevent", "219"}, "system");
+                    }
                 } else {
                     execDetached(new String[]{
                             "am", "start", "-a", "android.intent.action.ASSIST", "-n", target
