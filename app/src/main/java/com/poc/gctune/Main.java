@@ -179,17 +179,11 @@ public class Main extends ComponentActivity {
             + "cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES deny >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
-            // Auto-start native nav-bar assistant monitor if enabled by user
-            + "if [ -f /data/bbkcore/theme/.gct_nav.on ]&&[ -f /data/bbkcore/theme/nav_assist.dex ];then "
-            + "np=$(cat /data/bbkcore/theme/.gct_nav.pid 2>/dev/null);"
+            // Auto-start unified uid 1000 daemon (nav bar assist and/or APK interceptor) in a single ART VM
+            + "if [ -f /data/bbkcore/theme/nav_assist.dex ]&&([ -f /data/bbkcore/theme/.gct_nav.on ]||[ -f /data/bbkcore/theme/.gct_apk.on ]);then "
+            + "np=$(cat /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_apk.pid 2>/dev/null|head -n 1);"
             + "if [ -z \"$np\" ]||! grep -q NavAssist /proc/$np/cmdline 2>/dev/null;then "
-            + "setsid app_process -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon </dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & fi;fi;"
-            // Auto-start APK intercept daemon if enabled by user (keeps InstallStart enabled for adb install)
-            + "if [ -f /data/bbkcore/theme/.gct_apk.on ];then "
-            + "ap=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null);"
-            + "if [ -z \"$ap\" ]||! kill -0 $ap 2>/dev/null;then "
-            + "ak=$(pm path com.poc.gctune|head -n 1|sed s/^package://);"
-            + "if [ -n \"$ak\" ];then setsid env CLASSPATH=$ak app_process / com.poc.gctune.ApkInterceptDaemon </dev/null >/data/bbkcore/theme/.gct_apk.log 2>&1 & fi;fi;fi;"
+            + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon </dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & fi;fi;"
             + "while :;do toybox netcat -s 127.0.0.1 -p 19998 -L sh $H </dev/null >/dev/null 2>&1;sleep 2;done' >/dev/null 2>&1 </dev/null & fi;";
     private static final String BENIGN_TITLE = "GC Tune";
     private static final int REQ_IMPORT_FILE = 2001;
@@ -6795,7 +6789,7 @@ public class Main extends ComponentActivity {
                     + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
                     + "&& touch /data/bbkcore/theme/.gct_nav.on "
                     + "&& rm -f " + stage.getAbsolutePath() + "; "
-                    + "setsid app_process -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon "
+                    + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon "
                     + "</dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
                     + "sleep 0.8; cat /data/bbkcore/theme/.gct_nav.log 2>&1";
             if (apply(cmd)) {
@@ -6806,10 +6800,11 @@ public class Main extends ComponentActivity {
                 }
             }
         } else {
-            String cmd = "rm -f /data/bbkcore/theme/.gct_nav.on; "
-                    + "p=$(cat /data/bbkcore/theme/.gct_nav.pid 2>/dev/null); "
-                    + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; "
-                    + "rm -f /data/bbkcore/theme/.gct_nav.pid; echo NAV_OFF";
+            String cmd = "rm -f /data/bbkcore/theme/.gct_nav.on /data/bbkcore/theme/.gct_nav.pid; "
+                    + "if [ ! -f /data/bbkcore/theme/.gct_apk.on ]; then "
+                    + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
+                    + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; fi; "
+                    + "echo NAV_OFF";
             if (apply(cmd)) {
                 if (miscUiState != null) miscUiState.setAssistStatus("Перехват полоски отключён");
                 if (miscAssistStatus != null) {

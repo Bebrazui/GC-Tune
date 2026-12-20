@@ -389,23 +389,20 @@ public final class ApkInstallerBackend {
 
     public static String buildDefaultInstallerCommand(boolean enable) {
         if (!enable) {
-            return "rm -f " + ApkInterceptDaemon.FLAG_FILE + "; "
-                    + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
-                    + "[ -n \"$p\" ] && kill $p >/dev/null 2>&1; "
-                    + "rm -f /data/bbkcore/theme/.gct_apk.pid; "
+            return "rm -f " + ApkInterceptDaemon.FLAG_FILE + " /data/bbkcore/theme/.gct_apk.pid; "
                     + "pm enable " + STOCK_INSTALL_START + " >/dev/null 2>&1; "
                     + "echo INTERCEPT_OFF";
         }
         return "pm enable " + STOCK_INSTALL_START + " >/dev/null 2>&1; "
                 + "touch " + ApkInterceptDaemon.FLAG_FILE + "; "
-                + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
-                + "[ -n \"$p\" ] && kill $p >/dev/null 2>&1; "
-                + "apk=$(pm path com.poc.gctune | head -n 1 | sed 's/^package://'); "
-                + "if [ -z \"$apk\" ]; then echo NO_APK; exit 1; fi; "
-                + "setsid env CLASSPATH=\"$apk\" app_process / com.poc.gctune.ApkInterceptDaemon </dev/null >/data/bbkcore/theme/.gct_apk.log 2>&1 & "
+                + "p=$(cat /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_apk.pid 2>/dev/null | head -n 1); "
+                + "if [ -n \"$p\" ] && grep -q NavAssist /proc/$p/cmdline 2>/dev/null; then "
+                + "echo INTERCEPT_ON:$p; exit 0; fi; "
+                + "if [ ! -f /data/bbkcore/theme/nav_assist.dex ]; then echo NO_DEX; exit 1; fi; "
+                + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon </dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
                 + "sleep 1; "
                 + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
-                + "if [ -n \"$p\" ] && kill -0 $p 2>/dev/null; then echo INTERCEPT_ON:$p; else cat /data/bbkcore/theme/.gct_apk.log 2>&1; exit 1; fi";
+                + "if [ -n \"$p\" ] && kill -0 $p 2>/dev/null; then echo INTERCEPT_ON:$p; else cat /data/bbkcore/theme/.gct_nav.log 2>&1; exit 1; fi";
     }
 
     public static boolean isDefaultInstallerEnabled(Context ctx) {

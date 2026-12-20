@@ -1,8 +1,14 @@
+import android.app.ActivityManager;
+import android.content.ComponentName;
+import android.content.Intent;
 import android.graphics.Point;
+import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.Process;
 import android.os.SystemClock;
 import android.view.InputChannel;
@@ -10,6 +16,7 @@ import android.view.InputEvent;
 import android.view.InputEventReceiver;
 import android.view.MotionEvent;
 
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
@@ -17,46 +24,86 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Native uid 1000 Gesture Monitor for long-pressing the bottom navigation handle.
- * Keeps strong static refs to monitor/channel/receiver so GC cannot silently
- * dispose the native InputEventReceiver while the daemon stays alive.
+ * Unified lightweight uid 1000 system daemon running from tiny nav_assist.dex.
+ * Hosts both:
+ *   - Nav bar long-press gesture monitor (enabled by .gct_nav.on)
+ *   - APK installer task-stack interceptor (enabled by .gct_apk.on)
+ *
+ * Keeps a single ART VM for both features to halve PSS/thread overhead.
+ * Exits cleanly when neither flag file exists.
  */
 public class NavAssistDaemon {
+    // Nav bar monitor constants
     private static final long HOLD_MS = 380L;
     private static final float SLOP_PX = 28f;
     private static final int BOTTOM_ZONE_PX = 100;
     private static final String MONITOR_NAME = "gct-nav-assist";
+    private static final String NAV_FLAG = "/data/bbkcore/theme/.gct_nav.on";
+    private static final String NAV_PID = "/data/bbkcore/theme/.gct_nav.pid";
     private static final String TARGET_FILE = "/data/bbkcore/theme/.gct_nav.target";
-    private static final String PID_FILE = "/data/bbkcore/theme/.gct_nav.pid";
     private static final String LOCK_FILE = "/data/bbkcore/theme/.gct_nav.lock";
-    private static final long HEALTH_MS = 120000L;
-    private static final long BEAT_MS = 10000L;
-    private static final long HANG_MS = 60000L;
 
-    private static final Object monitorLock = new Object();
+    // APK interceptor constants
+    private static final String APK_FLAG = "/data/bbkcore/theme/.gct_apk.on";
+    private static final String APK_PID = "/data/bbkcore/theme/.gct_apk.pid";
+    private static final String INBOX_DIR = "/storage/emulated/0/Android/data/com.poc.gctune/files/apk_inbox";
+    private static final String STOCK_PKG = "com.android.packageinstaller";
+    private static final String TARGET_PKG = "com.poc.gctune";
+    private static final String TARGET_ACT = "com.poc.gctune.ApkInstallerActivity";
 
-    // Strong references: Android native side holds only a weak ref to InputEventReceiver.
+    // Timings (tuned for minimal idle CPU)
+    private static final long POLL_MS = 5000L;
+    private static final long HEALTH_MS = 900000L; // 15 min, only while screen is on
+    private static final long BEAT_MS = 30000L;
+    private static final long HANG_MS = 120000L;
+
+    private static final Object stateLock = new Object();
+
+    // Strong refs for native InputEventReceiver
     private static Object inputMonitor;
     private static Method pilferMethod;
     private static InputChannel inputChannel;
     private static InputEventReceiver inputReceiver;
+    private static volatile boolean navActive = false;
+
+    // Voice interaction binder cache
+    private static Object voiceSvc;
+    private static Method voiceShowMethod;
+
+    // PowerManager binder cache (for skipping health checks when screen is off)
+    private static Object powerSvc;
+    private static Method isInteractiveMethod;
+
+    // APK interceptor state
+    private static Object atm;
+    private static Method getTasksMethod;
+    private static Method removeTaskMethod;
+    private static Method regTaskListenerMethod;
+    private static Method unregTaskListenerMethod;
+    private static Object taskListenerProxy;
+    private static Binder taskListenerBinder;
+    private static volatile boolean apkActive = false;
+    private static int lastTaskId = -1;
+    private static String lastUri = "";
+    private static long lastHandleMs = 0L;
+
+    // Shared daemon state
     private static FileChannel lockChannel;
     private static FileLock daemonLock;
-
-    private static volatile Handler handler;
-    private static volatile boolean inputThreadAlive;
+    private static volatile Handler mainHandler;
     private static volatile long lastBeat;
-
     private static volatile boolean tracking = false;
     private static float downX, downY;
     private static long lastFireAt = 0L;
+    private static Point cachedDisplaySize;
 
     private static void log(String msg) {
         try {
-            System.out.println(Long.toString(System.currentTimeMillis()) + " " + msg);
+            System.out.println(System.currentTimeMillis() + " " + msg);
             System.out.flush();
         } catch (Throwable ignored) {}
     }
@@ -81,30 +128,54 @@ public class NavAssistDaemon {
                 } catch (Throwable e) {
                     log("FIRE_ERR " + e);
                 } finally {
-                    if (p != null) {
-                        try { p.getInputStream().close(); } catch (Throwable ignored) {}
-                        try { p.getErrorStream().close(); } catch (Throwable ignored) {}
-                        try { p.getOutputStream().close(); } catch (Throwable ignored) {}
-                    }
+                    closeProc(p);
                 }
             }
-        }, "nav-fire");
+        }, "gct-fire");
         t.setDaemon(true);
         t.start();
     }
 
-    private static Object voiceSvc;
-    private static Method voiceShowMethod;
+    private static void closeProc(java.lang.Process p) {
+        if (p == null) return;
+        try { p.getInputStream().close(); } catch (Throwable ignored) {}
+        try { p.getErrorStream().close(); } catch (Throwable ignored) {}
+        try { p.getOutputStream().close(); } catch (Throwable ignored) {}
+    }
 
+    private static Object getServiceInterface(String name, String stubClassName) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, name);
+            if (b == null) return null;
+            Class<?> stub = Class.forName(stubClassName);
+            return stub.getMethod("asInterface", IBinder.class).invoke(null, b);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean isScreenInteractive() {
+        try {
+            if (powerSvc == null || isInteractiveMethod == null) {
+                powerSvc = getServiceInterface("power", "android.os.IPowerManager$Stub");
+                if (powerSvc == null) return true;
+                isInteractiveMethod = powerSvc.getClass().getMethod("isInteractive");
+            }
+            Object r = isInteractiveMethod.invoke(powerSvc);
+            return !(r instanceof Boolean) || (Boolean) r;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    // --------------------------------------------------------- nav bar assist
     private static boolean triggerVoiceSession(boolean gemini) {
         try {
             if (voiceSvc == null || voiceShowMethod == null) {
-                Class<?> sm = Class.forName("android.os.ServiceManager");
-                IBinder binder = (IBinder) sm.getMethod("getService", String.class)
-                        .invoke(null, "voiceinteraction");
-                if (binder == null) return false;
-                Class<?> stub = Class.forName("com.android.internal.app.IVoiceInteractionManagerService$Stub");
-                voiceSvc = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+                voiceSvc = getServiceInterface("voiceinteraction",
+                        "com.android.internal.app.IVoiceInteractionManagerService$Stub");
+                if (voiceSvc == null) return false;
                 Class<?> iface = Class.forName("com.android.internal.app.IVoiceInteractionManagerService");
                 for (Method m : iface.getMethods()) {
                     if ("showSessionFromSession".equals(m.getName())) {
@@ -180,6 +251,8 @@ public class NavAssistDaemon {
     };
 
     private static Point getDisplaySize() {
+        Point p = cachedDisplaySize;
+        if (p != null) return p;
         try {
             Class<?> dmg = Class.forName("android.hardware.display.DisplayManagerGlobal");
             Object inst = dmg.getMethod("getInstance").invoke(null);
@@ -187,7 +260,10 @@ public class NavAssistDaemon {
             if (info != null) {
                 int w = info.getClass().getField("logicalWidth").getInt(info);
                 int h = info.getClass().getField("logicalHeight").getInt(info);
-                if (w > 0 && h > 0) return new Point(w, h);
+                if (w > 0 && h > 0) {
+                    cachedDisplaySize = new Point(w, h);
+                    return cachedDisplaySize;
+                }
             }
         } catch (Throwable ignored) {}
         return new Point(1260, 2800);
@@ -220,6 +296,7 @@ public class NavAssistDaemon {
         if (!(event instanceof MotionEvent)) return false;
         MotionEvent ev = (MotionEvent) event;
         int action = ev.getActionMasked();
+        Handler h = mainHandler;
         if (action == MotionEvent.ACTION_DOWN) {
             Point sz = getDisplaySize();
             float x = ev.getRawX();
@@ -230,22 +307,21 @@ public class NavAssistDaemon {
                 tracking = true;
                 downX = x;
                 downY = y;
-                Handler h = handler;
                 if (h != null) {
                     h.removeCallbacks(fireAssist);
                     h.postDelayed(fireAssist, HOLD_MS);
                 }
                 return true;
             }
-            tracking = false;
-            Handler h = handler;
-            if (h != null) h.removeCallbacks(fireAssist);
+            if (tracking) {
+                tracking = false;
+                if (h != null) h.removeCallbacks(fireAssist);
+            }
         } else if (action == MotionEvent.ACTION_MOVE && tracking) {
             float dx = ev.getRawX() - downX;
             float dy = ev.getRawY() - downY;
             if (dx * dx + dy * dy > SLOP_PX * SLOP_PX) {
                 tracking = false;
-                Handler h = handler;
                 if (h != null) h.removeCallbacks(fireAssist);
             }
         } else if (action == MotionEvent.ACTION_UP
@@ -253,7 +329,6 @@ public class NavAssistDaemon {
                 || action == MotionEvent.ACTION_POINTER_DOWN) {
             if (tracking) {
                 tracking = false;
-                Handler h = handler;
                 if (h != null) h.removeCallbacks(fireAssist);
             }
         }
@@ -261,39 +336,36 @@ public class NavAssistDaemon {
     }
 
     private static void disposeMonitor() {
-        try {
-            Handler h = handler;
-            if (h != null) h.removeCallbacks(fireAssist);
-        } catch (Throwable ignored) {}
+        Handler h = mainHandler;
+        if (h != null) {
+            try { h.removeCallbacks(fireAssist); } catch (Throwable ignored) {}
+        }
         tracking = false;
-        try {
-            if (inputReceiver != null) inputReceiver.dispose();
-        } catch (Throwable ignored) {}
+        try { if (inputReceiver != null) inputReceiver.dispose(); } catch (Throwable ignored) {}
         inputReceiver = null;
         try {
             if (inputChannel != null) {
-                Method d = inputChannel.getClass().getMethod("dispose");
-                d.invoke(inputChannel);
+                inputChannel.getClass().getMethod("dispose").invoke(inputChannel);
             }
         } catch (Throwable ignored) {}
         inputChannel = null;
         inputMonitor = null;
         pilferMethod = null;
+        navActive = false;
     }
 
     private static boolean setupMonitor() {
-        synchronized (monitorLock) {
+        synchronized (stateLock) {
             disposeMonitor();
             try {
                 Object monitor = openMonitor();
-                if (monitor == null) throw new IllegalStateException("monitor is null");
                 Method pilfer = monitor.getClass().getMethod("pilferPointers");
                 Object chObj = monitor.getClass().getMethod("getInputChannel").invoke(monitor);
                 if (!(chObj instanceof InputChannel)) {
                     throw new IllegalStateException("bad InputChannel: " + chObj);
                 }
                 InputChannel ch = (InputChannel) chObj;
-                InputEventReceiver recv = new InputEventReceiver(ch, Looper.myLooper()) {
+                InputEventReceiver recv = new InputEventReceiver(ch, Looper.getMainLooper()) {
                     @Override
                     public void onInputEvent(InputEvent event) {
                         boolean handled = false;
@@ -302,9 +374,7 @@ public class NavAssistDaemon {
                         } catch (Throwable t) {
                             log("EVENT_ERR " + t);
                         } finally {
-                            try {
-                                finishInputEvent(event, handled);
-                            } catch (Throwable ignored) {}
+                            try { finishInputEvent(event, handled); } catch (Throwable ignored) {}
                         }
                     }
                 };
@@ -312,6 +382,7 @@ public class NavAssistDaemon {
                 pilferMethod = pilfer;
                 inputChannel = ch;
                 inputReceiver = recv;
+                navActive = true;
                 log("MONITOR_UP pid=" + Process.myPid() + " name=" + MONITOR_NAME);
                 return true;
             } catch (Throwable t) {
@@ -337,98 +408,360 @@ public class NavAssistDaemon {
         } catch (Throwable t) {
             return true;
         } finally {
-            if (p != null) {
-                try { p.getInputStream().close(); } catch (Throwable ignored) {}
-                try { p.getErrorStream().close(); } catch (Throwable ignored) {}
-                try { p.getOutputStream().close(); } catch (Throwable ignored) {}
+            closeProc(p);
+        }
+    }
+
+    // -------------------------------------------------------- apk interceptor
+    private static boolean setupApkIntercept() {
+        synchronized (stateLock) {
+            if (apkActive) return true;
+            try {
+                if (atm == null) {
+                    atm = getServiceInterface("activity_task", "android.app.IActivityTaskManager$Stub");
+                    if (atm == null) {
+                        log("APK_NO_ATM");
+                        return false;
+                    }
+                    for (Method m : atm.getClass().getMethods()) {
+                        String n = m.getName();
+                        int pc = m.getParameterTypes().length;
+                        if ("getTasks".equals(n) && pc >= 1) {
+                            if (getTasksMethod == null || pc < getTasksMethod.getParameterTypes().length) {
+                                getTasksMethod = m;
+                            }
+                        } else if ("removeTask".equals(n) && pc == 1) {
+                            removeTaskMethod = m;
+                        } else if ("registerTaskStackListener".equals(n) && pc == 1) {
+                            regTaskListenerMethod = m;
+                        } else if ("unregisterTaskStackListener".equals(n) && pc == 1) {
+                            unregTaskListenerMethod = m;
+                        }
+                    }
+                }
+                if (regTaskListenerMethod == null) {
+                    log("APK_NO_REG_METHOD");
+                    return false;
+                }
+                if (taskListenerProxy == null) {
+                    Class<?> listenerCls = Class.forName("android.app.ITaskStackListener");
+                    Class<?> stubCls = Class.forName("android.app.ITaskStackListener$Stub");
+                    final String descriptor = listenerCls.getName();
+                    taskListenerBinder = new Binder() {
+                        @Override
+                        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+                            if (code == INTERFACE_TRANSACTION) {
+                                if (reply != null) reply.writeString(descriptor);
+                                return true;
+                            }
+                            if (apkActive) checkTopTask();
+                            if (reply != null) reply.writeNoException();
+                            return true;
+                        }
+                    };
+                    taskListenerProxy = stubCls.getMethod("asInterface", IBinder.class)
+                            .invoke(null, taskListenerBinder);
+                }
+                regTaskListenerMethod.invoke(atm, taskListenerProxy);
+                apkActive = true;
+                log("APK_INTERCEPT_READY pid=" + Process.myPid());
+                return true;
+            } catch (Throwable t) {
+                log("APK_ERR " + t);
+                apkActive = false;
+                return false;
             }
         }
     }
 
+    private static void disposeApkIntercept() {
+        synchronized (stateLock) {
+            if (!apkActive) return;
+            apkActive = false;
+            try {
+                if (unregTaskListenerMethod != null && atm != null && taskListenerProxy != null) {
+                    unregTaskListenerMethod.invoke(atm, taskListenerProxy);
+                }
+            } catch (Throwable ignored) {}
+            log("APK_INTERCEPT_OFF");
+        }
+    }
+
+    private static synchronized void checkTopTask() {
+        try {
+            if (getTasksMethod == null || !apkActive) return;
+            if (!new File(APK_FLAG).exists()) {
+                disposeApkIntercept();
+                return;
+            }
+            List<ActivityManager.RunningTaskInfo> tasks = invokeGetTasks(6);
+            if (tasks == null || tasks.isEmpty()) return;
+
+            for (ActivityManager.RunningTaskInfo ti : tasks) {
+                if (ti == null || ti.baseIntent == null) continue;
+                if (!isStockInstaller(ti.baseActivity) && !isStockInstaller(ti.topActivity)) continue;
+
+                Intent src = ti.baseIntent;
+                String action = src.getAction();
+                Uri data = src.getData();
+                if (data == null) continue;
+                if (!Intent.ACTION_VIEW.equals(action) && !Intent.ACTION_INSTALL_PACKAGE.equals(action)) {
+                    continue;
+                }
+                String scheme = data.getScheme();
+                if (!"content".equals(scheme) && !"file".equals(scheme)) continue;
+
+                String type = src.getType();
+                String uriStr = data.toString();
+                String lower = uriStr.toLowerCase();
+                boolean looksApk = (type != null && (type.contains("package-archive") || type.contains("apk.1")))
+                        || lower.endsWith(".apk") || lower.endsWith(".apks")
+                        || lower.endsWith(".xapk") || lower.endsWith(".apkm")
+                        || lower.contains(".apk?");
+                if (!looksApk) continue;
+
+                long now = System.currentTimeMillis();
+                if (ti.taskId == lastTaskId && (now - lastHandleMs) < 1500L) return;
+                if (uriStr.equals(lastUri) && (now - lastHandleMs) < 1000L) return;
+                lastTaskId = ti.taskId;
+                lastUri = uriStr;
+                lastHandleMs = now;
+
+                try {
+                    if (removeTaskMethod != null) removeTaskMethod.invoke(atm, ti.taskId);
+                } catch (Throwable ignored) {}
+                killStockInstallerUi();
+
+                String origName = extractFileName(data);
+                String ext = detectExt(origName);
+                String stagedPath = stageIncomingUri(data, ext);
+
+                if (stagedPath != null) {
+                    launchOverlay("file://" + stagedPath,
+                            type != null ? type : "application/vnd.android.package-archive",
+                            origName);
+                } else {
+                    grantUriRead(data);
+                    launchOverlay(uriStr,
+                            type != null ? type : "application/vnd.android.package-archive",
+                            origName);
+                }
+                break;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isStockInstaller(ComponentName cn) {
+        if (cn == null || !STOCK_PKG.equals(cn.getPackageName())) return false;
+        String cls = cn.getClassName();
+        return cls.endsWith("InstallStart")
+                || cls.endsWith("InstallStaging")
+                || cls.endsWith("PackageInstallerActivity");
+    }
+
+    private static void killStockInstallerUi() {
+        try {
+            Runtime.getRuntime().exec(new String[]{
+                    "sh", "-c", "am force-stop " + STOCK_PKG + " >/dev/null 2>&1"
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    private static String stageIncomingUri(Uri data, String ext) {
+        try {
+            File dir = new File(INBOX_DIR);
+            if (!dir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+            }
+            //noinspection ResultOfMethodCallIgnored
+            dir.setReadable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            dir.setWritable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            dir.setExecutable(true, false);
+
+            String dst = INBOX_DIR + "/incoming" + ext;
+            String scheme = data.getScheme();
+            if ("file".equals(scheme) && data.getPath() != null) {
+                try (FileInputStream fis = new FileInputStream(data.getPath());
+                     FileOutputStream fos = new FileOutputStream(dst)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
+                    fos.flush();
+                }
+                File f = new File(dst);
+                //noinspection ResultOfMethodCallIgnored
+                f.setReadable(true, false);
+                //noinspection ResultOfMethodCallIgnored
+                f.setWritable(true, false);
+                if (f.isFile() && f.length() > 100) return dst;
+                return null;
+            }
+            String qDst = singleQuote(dst);
+            String qDir = singleQuote(INBOX_DIR);
+            String copyCmd = "mkdir -p " + qDir
+                    + " && chmod 777 " + qDir
+                    + " && content read --uri " + singleQuote(data.toString())
+                    + " > " + qDst
+                    + " && chmod 666 " + qDst;
+            java.lang.Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", copyCmd});
+            int rc = p.waitFor();
+            closeProc(p);
+            if (rc != 0) return null;
+            File f = new File(dst);
+            if (f.isFile() && f.length() > 100) return dst;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static void grantUriRead(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) return;
+        try {
+            java.lang.Process p = Runtime.getRuntime().exec(new String[]{
+                    "sh", "-c",
+                    "cmd activity grant-uri-permission " + TARGET_PKG + " " + singleQuote(uri.toString()) + " read >/dev/null 2>&1 || true"
+            });
+            p.waitFor();
+            closeProc(p);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void launchOverlay(String uriStr, String type, String origName) {
+        try {
+            String cmd = "am start -n " + TARGET_PKG + "/" + TARGET_ACT
+                    + " -a android.intent.action.VIEW"
+                    + " -d " + singleQuote(uriStr)
+                    + " -t " + singleQuote(type)
+                    + " --es orig_name " + singleQuote(origName)
+                    + " --ez overlay_mode true"
+                    + " -f 0x14000001 >/dev/null 2>&1";
+            Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+        } catch (Throwable ignored) {}
+    }
+
+    private static String extractFileName(Uri uri) {
+        String last = uri.getLastPathSegment();
+        if (last != null && !last.isEmpty()) {
+            int slash = last.lastIndexOf('/');
+            return slash >= 0 ? last.substring(slash + 1) : last;
+        }
+        return "package.apk";
+    }
+
+    private static String detectExt(String name) {
+        String lower = name.toLowerCase();
+        if (lower.endsWith(".xapk")) return ".xapk";
+        if (lower.endsWith(".apks")) return ".apks";
+        if (lower.endsWith(".apkm")) return ".apkm";
+        return ".apk";
+    }
+
+    private static String singleQuote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<ActivityManager.RunningTaskInfo> invokeGetTasks(int max) throws Exception {
+        Class<?>[] pt = getTasksMethod.getParameterTypes();
+        Object[] args = new Object[pt.length];
+        args[0] = max;
+        for (int i = 1; i < pt.length; i++) {
+            if (pt[i] == boolean.class) args[i] = false;
+            else if (pt[i] == int.class) args[i] = 0;
+        }
+        return (List<ActivityManager.RunningTaskInfo>) getTasksMethod.invoke(atm, args);
+    }
+
+    // ------------------------------------------------------------- supervisor
     private static final Runnable beat = new Runnable() {
         @Override
         public void run() {
             lastBeat = SystemClock.uptimeMillis();
-            try {
-                Handler h = handler;
-                if (h != null) h.postDelayed(this, BEAT_MS);
-            } catch (Throwable ignored) {}
+            Handler h = mainHandler;
+            if (h != null) h.postDelayed(this, BEAT_MS);
         }
     };
 
-    private static final Runnable recover = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                log("MONITOR_RECOVER pid=" + Process.myPid());
-                boolean ok = setupMonitor();
-                log(ok ? "MONITOR_RECOVERED" : "MONITOR_RECOVER_FAILED");
-            } catch (Throwable t) {
-                log("RECOVER_ERR " + t);
-            }
-        }
-    };
-
-    private static void startInputThread() {
-        synchronized (monitorLock) {
-            if (inputThreadAlive) return;
-            inputThreadAlive = true;
-            lastBeat = 0L;
-            Thread t = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Looper.prepare();
-                        Looper looper = Looper.myLooper();
-                        Handler h = new Handler(looper);
-                        handler = h;
-                        while (!setupMonitor()) {
-                            try { Thread.sleep(1000L); } catch (Throwable ignored) {}
-                        }
-                        log("GCT_NAV_READY pid=" + Process.myPid());
-                        h.post(beat);
-                        Looper.loop();
-                    } catch (Throwable t) {
-                        log("INPUT_LOOP_ERR " + t);
-                    } finally {
-                        inputThreadAlive = false;
-                    }
-                }
-            }, "nav-input");
-            t.setDaemon(false);
-            t.start();
+    private static void syncPidFile(String path, boolean want, int pid) {
+        File f = new File(path);
+        if (want) {
+            writePid(path, pid);
+        } else if (f.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
         }
     }
 
-    private static void startHealthThread() {
+    private static void startSupervisor(final int pid) {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                long lastWarn = 0L;
+                long lastHealthAt = SystemClock.uptimeMillis();
                 while (true) {
                     try {
-                        Thread.sleep(HEALTH_MS);
+                        Thread.sleep(POLL_MS);
                     } catch (Throwable ignored) {}
                     try {
-                        if (!inputThreadAlive) continue;
-                        int pid = Process.myPid();
-                        if (!monitorAlive(pid)) {
-                            Handler h = handler;
-                            if (h != null) {
-                                long now = SystemClock.uptimeMillis();
-                                if (now - lastWarn > 5000L) {
-                                    lastWarn = now;
-                                    log("MONITOR_LOST pid=" + pid);
-                                }
-                                h.post(recover);
+                        boolean wantNav = new File(NAV_FLAG).exists();
+                        boolean wantApk = new File(APK_FLAG).exists();
+
+                        syncPidFile(NAV_PID, wantNav, pid);
+                        syncPidFile(APK_PID, wantApk, pid);
+
+                        if (!wantNav && !wantApk) {
+                            log("NO_FLAGS -> exit");
+                            disposeApkIntercept();
+                            Handler h = mainHandler;
+                            if (h != null) h.post(new Runnable() {
+                                @Override public void run() { disposeMonitor(); }
+                            });
+                            Runtime.getRuntime().halt(0);
+                            return;
+                        }
+
+                        if (wantNav && !navActive) {
+                            Handler h = mainHandler;
+                            if (h != null) h.post(new Runnable() {
+                                @Override public void run() { setupMonitor(); }
+                            });
+                        } else if (!wantNav && navActive) {
+                            Handler h = mainHandler;
+                            if (h != null) h.post(new Runnable() {
+                                @Override public void run() { disposeMonitor(); }
+                            });
+                        }
+
+                        if (wantApk && !apkActive) {
+                            setupApkIntercept();
+                        } else if (!wantApk && apkActive) {
+                            disposeApkIntercept();
+                        }
+
+                        long now = SystemClock.uptimeMillis();
+                        long b = lastBeat;
+                        if (b > 0L && now - b > HANG_MS) {
+                            log("MAIN_HUNG -> halt");
+                            Runtime.getRuntime().halt(0);
+                        }
+
+                        if (wantNav && navActive && (now - lastHealthAt) >= HEALTH_MS) {
+                            lastHealthAt = now;
+                            if (isScreenInteractive() && !monitorAlive(pid)) {
+                                log("MONITOR_LOST pid=" + pid);
+                                Handler h = mainHandler;
+                                if (h != null) h.post(new Runnable() {
+                                    @Override public void run() { setupMonitor(); }
+                                });
                             }
                         }
-                    } catch (Throwable t) {
-                        log("HEALTH_ERR " + t);
+                    } catch (Throwable err) {
+                        log("SUP_ERR " + err);
                     }
                 }
             }
-        }, "nav-health");
+        }, "gct-sup");
         t.setDaemon(true);
         t.start();
     }
@@ -445,8 +778,8 @@ public class NavAssistDaemon {
         }
     }
 
-    private static void writePid(int pid) {
-        try (FileOutputStream fos = new FileOutputStream(PID_FILE)) {
+    private static void writePid(String path, int pid) {
+        try (FileOutputStream fos = new FileOutputStream(path)) {
             fos.write(Integer.toString(pid).getBytes());
         } catch (Throwable ignored) {}
     }
@@ -465,29 +798,31 @@ public class NavAssistDaemon {
             log("ALREADY_RUNNING keep pid=" + pid);
             return;
         }
-        writePid(pid);
 
-        startInputThread();
-        startHealthThread();
-
-        while (true) {
-            try {
-                Thread.sleep(5000L);
-            } catch (Throwable ignored) {}
-            try {
-                if (!inputThreadAlive) {
-                    log("INPUT_THREAD_DEAD -> restart");
-                    startInputThread();
-                    continue;
-                }
-                long b = lastBeat;
-                if (b > 0L && SystemClock.uptimeMillis() - b > HANG_MS) {
-                    log("INPUT_THREAD_HUNG -> halt");
-                    Runtime.getRuntime().halt(0);
-                }
-            } catch (Throwable t) {
-                log("SUPERVISOR_ERR " + t);
-            }
+        boolean wantNav = new File(NAV_FLAG).exists();
+        boolean wantApk = new File(APK_FLAG).exists();
+        if (!wantNav && !wantApk) {
+            log("NO_FLAGS_ON_START exit");
+            return;
         }
+
+        syncPidFile(NAV_PID, wantNav, pid);
+        syncPidFile(APK_PID, wantApk, pid);
+
+        Looper.prepareMainLooper();
+        mainHandler = new Handler(Looper.getMainLooper());
+        lastBeat = SystemClock.uptimeMillis();
+        mainHandler.postDelayed(beat, BEAT_MS);
+
+        if (wantNav) {
+            setupMonitor();
+        }
+        if (wantApk) {
+            setupApkIntercept();
+        }
+
+        startSupervisor(pid);
+        log("GCT_SYS_READY pid=" + pid + " nav=" + wantNav + " apk=" + wantApk);
+        Looper.loop();
     }
 }
