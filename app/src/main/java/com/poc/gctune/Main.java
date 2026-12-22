@@ -401,6 +401,12 @@ public class Main extends ComponentActivity {
     private boolean customStrRun = false;
     private Runnable customStrSearchTask;
     private static volatile List<SettingsStrEntry> sSettingsStrCache;
+    private static final java.util.Map<String, List<SettingsStrEntry>> sPkgStrCaches =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<String> sPkgStrIndexing =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    private String targetOverlayPkg = "com.android.settings";
+    private boolean targetOverlayTint = false;
     private static volatile boolean sSettingsStrIndexing = false;
 
     private static final class SettingsStrEntry {
@@ -896,6 +902,21 @@ public class Main extends ComponentActivity {
             @Override public void onBulkReplace() { showBulkReplaceDialog(); }
             @Override public void onApplyCustomStrings() { runCustomStringsApply(); }
             @Override public void onResetCustomStrings() { runCustomStringsReset(); }
+            @Override public void onSelectTargetPkg(String pkg) {
+                if (pkg == null || pkg.isEmpty()) return;
+                targetOverlayPkg = pkg;
+                if (stUiState != null) {
+                    stUiState.setTargetPkg(pkg);
+                    stUiState.setSearchQuery("");
+                }
+                ensureSettingsStringsIndexed();
+                renderCustomStringsList();
+            }
+            @Override public void onPickCustomTargetPkg() { showPickTargetPkgDialog(); }
+            @Override public void onToggleTargetTint(boolean enabled) {
+                targetOverlayTint = enabled;
+                if (stUiState != null) stUiState.setTargetTint(enabled);
+            }
             @Override public void onExportJson() { exportSettingsPreset(); }
             @Override public void onImportJson() { importSettingsPreset(); }
         });
@@ -4461,7 +4482,19 @@ public class Main extends ComponentActivity {
     }
 
     private SharedPreferences customStrPrefs() {
-        return getSharedPreferences("gctune_settings_strings", MODE_PRIVATE);
+        return customStrPrefs(targetOverlayPkg);
+    }
+
+    private SharedPreferences customStrPrefs(String pkg) {
+        if (pkg == null || pkg.isEmpty() || "com.android.settings".equals(pkg)) {
+            return getSharedPreferences("gctune_settings_strings", MODE_PRIVATE);
+        }
+        return getSharedPreferences("gctune_str_" + pkg, MODE_PRIVATE);
+    }
+
+    private List<SettingsStrEntry> currentStrCache() {
+        if ("com.android.settings".equals(targetOverlayPkg)) return sSettingsStrCache;
+        return sPkgStrCaches.get(targetOverlayPkg);
     }
 
     private String modOverlayOverrideId = null;
@@ -5302,9 +5335,105 @@ public class Main extends ComponentActivity {
         }
     }
 
+    private String stagePackageThemeZip(String pkg, boolean includeTint) throws IOException {
+        java.util.LinkedHashMap<String, String> strs =
+                ModuleManager.collectOverlayStrings(this, pkg, modOverlayOverrideId, modOverlayOverrideOn);
+        for (java.util.Map.Entry<String, ?> en : customStrPrefs(pkg).getAll().entrySet()) {
+            Object v = en.getValue();
+            if (v instanceof String) {
+                String trimmed = ((String) v).trim();
+                if (!trimmed.isEmpty()) strs.put(en.getKey(), trimmed);
+            }
+        }
+        if (strs.isEmpty() && !includeTint) return null;
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vivo_theme_values>\n");
+        if (includeTint) {
+            String hex = String.format("#%06X", stColor & 0xFFFFFF);
+            String[] colorKeys = {
+                    "colorPrimary", "colorAccent", "accent_device_default_light",
+                    "accent_device_default_dark", "vivo_theme_primary_color",
+                    "primary_color", "theme_primary_color", "qs_tile_active_color"
+            };
+            for (String k : colorKeys) {
+                sb.append("    <color name=\"").append(k).append("\">").append(hex).append("</color>\n");
+            }
+        }
+        for (java.util.Map.Entry<String, String> en : strs.entrySet()) {
+            sb.append("    <string name=\"").append(escapeXmlText(en.getKey())).append("\">")
+                    .append(escapeXmlText(en.getValue())).append("</string>\n");
+        }
+        sb.append("</vivo_theme_values>\n");
+
+        File dir = new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        dir.mkdirs();
+        File zipFile = new File(dir, "theme_" + pkg + ".zip");
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
+            zos.putNextEntry(new ZipEntry("theme_values.xml"));
+            zos.write(sb.toString().getBytes("UTF-8"));
+            zos.closeEntry();
+        }
+        return zipFile.getAbsolutePath();
+    }
+
+    private String buildPackageDeployCommand(String pkg, String stagedZip, String marker) {
+        String target = "/data/bbkcore/theme/" + pkg;
+        String reload = "com.android.systemui".equals(pkg)
+                ? "am crash com.android.systemui >/dev/null 2>&1"
+                : ("am force-stop " + pkg + " >/dev/null 2>&1");
+        if (stagedZip == null) {
+            return "rm -f '" + target + "' && " + reload + "; echo " + marker + ";";
+        }
+        return "rm -f '" + target + "' "
+                + "&& cp '" + stagedZip + "' '" + target + "' "
+                + "&& chmod 644 '" + target + "' "
+                + "&& test -s '" + target + "' "
+                + "&& { rm -f '" + stagedZip + "'; " + reload + "; echo " + marker + "; } "
+                + "|| echo DEPLOY_FAIL";
+    }
+
+    private void showPickTargetPkgDialog() {
+        final EditText et = new EditText(this);
+        et.setHint("com.android.dialer");
+        et.setText(targetOverlayPkg);
+        et.setSelectAllOnFocus(true);
+        et.setTextColor(Ui.TEXT);
+        et.setHintTextColor(Ui.MUTED);
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 4));
+        box.addView(et, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this)
+                .setTitle("Пакет для темы и текста")
+                .setView(box)
+                .setPositiveButton("Выбрать", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        String pkg = et.getText().toString().trim();
+                        if (pkg.isEmpty() || !pkg.contains(".")) {
+                            toast("Укажите корректное имя пакета");
+                            return;
+                        }
+                        targetOverlayPkg = pkg;
+                        if (stUiState != null) {
+                            stUiState.setTargetPkg(pkg);
+                            stUiState.setSearchQuery("");
+                        }
+                        ensureSettingsStringsIndexed();
+                        renderCustomStringsList();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void ensureSettingsStringsIndexed() {
-        if (sSettingsStrCache != null || sSettingsStrIndexing) return;
-        sSettingsStrIndexing = true;
+        final String pkg = targetOverlayPkg;
+        if ("com.android.settings".equals(pkg)) {
+            if (sSettingsStrCache != null || sSettingsStrIndexing) return;
+            sSettingsStrIndexing = true;
+        } else {
+            if (sPkgStrCaches.containsKey(pkg) || !sPkgStrIndexing.add(pkg)) return;
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -5312,44 +5441,74 @@ public class Main extends ComponentActivity {
                 String err = null;
                 try {
                     android.content.res.Resources sRes =
-                            getPackageManager().getResourcesForApplication("com.android.settings");
-                    int probe = sRes.getIdentifier("vivo_origin_device_name_title", "string", "com.android.settings");
-                    if (probe == 0) probe = sRes.getIdentifier("settings_label", "string", "com.android.settings");
-                    if (probe == 0) probe = sRes.getIdentifier("bluetooth", "string", "com.android.settings");
-                    if (probe == 0) throw new IllegalStateException("нет доступа к ID строк Settings");
-                    int baseId = probe & 0xFFFF0000;
-                    int miss = 0;
-                    for (int idx = 0; idx < 0x10000; idx++) {
-                        int id = baseId | idx;
-                        try {
-                            String name = sRes.getResourceEntryName(id);
-                            String val = sRes.getString(id);
-                            if (name != null && val != null && !val.isEmpty()) {
-                                list.add(new SettingsStrEntry(name, val));
+                            getPackageManager().getResourcesForApplication(pkg);
+                    int probe = 0;
+                    String[] probes = "com.android.settings".equals(pkg)
+                            ? new String[]{"vivo_origin_device_name_title", "settings_label", "bluetooth"}
+                            : new String[]{"app_name", "ok", "cancel", "yes", "no", "settings_label", "status_bar_settings_auto_rotation"};
+                    for (String pn : probes) {
+                        probe = sRes.getIdentifier(pn, "string", pkg);
+                        if (probe != 0) break;
+                    }
+                    int[] baseIds = (probe != 0)
+                            ? new int[]{probe & 0xFFFF0000}
+                            : new int[]{0x7f110000, 0x7f120000, 0x7f130000, 0x7f140000, 0x7f100000};
+                    for (int baseId : baseIds) {
+                        int miss = 0;
+                        for (int idx = 0; idx < 0x10000; idx++) {
+                            int id = baseId | idx;
+                            try {
+                                String rn = sRes.getResourceTypeName(id);
+                                if (!"string".equals(rn)) {
+                                    miss++;
+                                    if (miss > 400 && list.isEmpty()) break;
+                                    continue;
+                                }
+                                String name = sRes.getResourceEntryName(id);
+                                String val = sRes.getString(id);
+                                if (name != null && val != null && !val.isEmpty()) {
+                                    list.add(new SettingsStrEntry(name, val));
+                                }
+                                miss = 0;
+                            } catch (android.content.res.Resources.NotFoundException nf) {
+                                miss++;
+                                if (!list.isEmpty() && miss > 1200) break;
+                                if (list.isEmpty() && miss > 2500) break;
+                            } catch (Throwable ignored) {
+                                miss = 0;
                             }
-                            miss = 0;
-                        } catch (android.content.res.Resources.NotFoundException nf) {
-                            miss++;
-                            if (!list.isEmpty() && miss > 1200) break;
-                            if (list.isEmpty() && miss > 2500) break;
-                        } catch (Throwable ignored) {
-                            miss = 0;
                         }
+                        if (!list.isEmpty()) break;
+                    }
+                    if (list.isEmpty()) {
+                        throw new IllegalStateException("строки в " + pkg + " не найдены");
                     }
                 } catch (Throwable t) {
                     err = t.getMessage();
                 }
                 final String finalErr = err;
-                sSettingsStrIndexing = false;
-                if (finalErr == null && !list.isEmpty()) {
-                    sSettingsStrCache = list;
+                if ("com.android.settings".equals(pkg)) {
+                    sSettingsStrIndexing = false;
+                    if (finalErr == null && !list.isEmpty()) {
+                        sSettingsStrCache = list;
+                        sPkgStrCaches.put(pkg, list);
+                    }
+                } else {
+                    sPkgStrIndexing.remove(pkg);
+                    if (finalErr == null && !list.isEmpty()) {
+                        sPkgStrCaches.put(pkg, list);
+                    }
                 }
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (finalErr != null && customStrStatus != null) {
-                            customStrStatus.setText("Ошибка индексации Settings.apk: " + finalErr);
-                            customStrStatus.setTextColor(Ui.ERROR);
+                        if (!pkg.equals(targetOverlayPkg)) return;
+                        if (finalErr != null) {
+                            if (stUiState != null) stUiState.setSearchStatus("Ошибка индексации " + pkg + ": " + finalErr);
+                            if (customStrStatus != null) {
+                                customStrStatus.setText("Ошибка индексации " + pkg + ": " + finalErr);
+                                customStrStatus.setTextColor(Ui.ERROR);
+                            }
                         } else {
                             renderCustomStringsList();
                         }
@@ -5370,7 +5529,7 @@ public class Main extends ComponentActivity {
         String q = qRaw.toLowerCase(java.util.Locale.ROOT);
         lastStrQuery = qRaw;
         java.util.Map<String, ?> activeAll = customStrPrefs().getAll();
-        List<SettingsStrEntry> cache = sSettingsStrCache;
+        List<SettingsStrEntry> cache = currentStrCache();
 
         if (q.isEmpty()) {
             lastStrMatches = new ArrayList<>();
@@ -5483,7 +5642,7 @@ public class Main extends ComponentActivity {
         String q = qRaw.toLowerCase(java.util.Locale.ROOT);
         lastStrQuery = qRaw;
         java.util.Map<String, ?> activeAll = customStrPrefs().getAll();
-        List<SettingsStrEntry> cache = sSettingsStrCache;
+        List<SettingsStrEntry> cache = currentStrCache();
         List<SettingsStringRowItem> outRows = new ArrayList<>();
 
         if (q.isEmpty()) {
@@ -5491,7 +5650,7 @@ public class Main extends ComponentActivity {
             stUiState.setShowBulkReplace(false);
             if (activeAll.isEmpty()) {
                 stUiState.setSearchStatus(cache == null
-                        ? "Индексирую строки Настроек…"
+                        ? "Индексирую строки " + targetOverlayPkg + "…"
                         : "Индекс готов (" + cache.size() + " строк). Введите слово или ключ.");
                 stUiState.setSearchResults(outRows);
                 return;
@@ -5693,9 +5852,13 @@ public class Main extends ComponentActivity {
             toast("Дождитесь текущей команды");
             return;
         }
+        String pkg = targetOverlayPkg;
+        boolean isSettings = "com.android.settings".equals(pkg);
         String stagedZip;
         try {
-            stagedZip = stageUnifiedSettingsThemeZip();
+            stagedZip = isSettings
+                    ? stageUnifiedSettingsThemeZip()
+                    : stagePackageThemeZip(pkg, targetOverlayTint);
         } catch (Throwable t) {
             if (customStrStatus != null) {
                 customStrStatus.setText("Ошибка упаковки: " + t.getMessage());
@@ -5705,11 +5868,13 @@ public class Main extends ComponentActivity {
         }
         customStrRun = true;
         if (customStrStatus != null) {
-            customStrStatus.setText("Применяю тексты к Настройкам…");
+            customStrStatus.setText("Применяю к " + pkg + "…");
             customStrStatus.setTextColor(Ui.PROMPT);
         }
         showStHint();
-        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "CUSTOM_STR_APPLIED");
+        String cmd = isSettings
+                ? buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "CUSTOM_STR_APPLIED")
+                : buildPackageDeployCommand(pkg, stagedZip, "CUSTOM_STR_APPLIED");
         if (!apply(cmd)) {
             customStrRun = false;
             hideStHint();
@@ -5725,11 +5890,15 @@ public class Main extends ComponentActivity {
             toast("Дождитесь текущей команды");
             return;
         }
+        String pkg = targetOverlayPkg;
+        boolean isSettings = "com.android.settings".equals(pkg);
         customStrPrefs().edit().clear().apply();
         renderCustomStringsList();
         String stagedZip;
         try {
-            stagedZip = stageUnifiedSettingsThemeZip();
+            stagedZip = isSettings
+                    ? stageUnifiedSettingsThemeZip()
+                    : stagePackageThemeZip(pkg, false);
         } catch (Throwable t) {
             if (customStrStatus != null) {
                 customStrStatus.setText("Ошибка сброса: " + t.getMessage());
@@ -5739,11 +5908,13 @@ public class Main extends ComponentActivity {
         }
         customStrRun = true;
         if (customStrStatus != null) {
-            customStrStatus.setText("Сбрасываю кастомные тексты Настроек…");
+            customStrStatus.setText("Сбрасываю кастомные тексты " + pkg + "…");
             customStrStatus.setTextColor(Ui.PROMPT);
         }
         showStHint();
-        String cmd = buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "CUSTOM_STR_RESET");
+        String cmd = isSettings
+                ? buildSettingsDeployCommand(stagedZip, "android.settings.SETTINGS", "CUSTOM_STR_RESET")
+                : buildPackageDeployCommand(pkg, stagedZip, "CUSTOM_STR_RESET");
         if (!apply(cmd)) {
             customStrRun = false;
             hideStHint();
@@ -5763,9 +5934,15 @@ public class Main extends ComponentActivity {
                 customStrStatus.setText("Нет ответа от uid 1000");
                 customStrStatus.setTextColor(Ui.ERROR);
             }
+        } else if (out.contains("DEPLOY_FAIL")) {
+            if (customStrStatus != null) {
+                customStrStatus.setText("Ошибка копирования темы в /data/bbkcore/theme/");
+                customStrStatus.setTextColor(Ui.ERROR);
+            }
+            toast("Ошибка применения");
         } else if (out.contains("CUSTOM_STR_APPLIED")) {
             if (customStrStatus != null) {
-                customStrStatus.setText("Тексты применены! Настройки перезапущены.");
+                customStrStatus.setText("Тексты применены! " + targetOverlayPkg + " перезапущен.");
                 customStrStatus.setTextColor(Ui.ACCENT);
             }
             toast("Тексты применены!");
@@ -5779,7 +5956,7 @@ public class Main extends ComponentActivity {
     }
 
     private void showBulkReplaceDialog() {
-        final List<SettingsStrEntry> cache = sSettingsStrCache;
+        final List<SettingsStrEntry> cache = currentStrCache();
         if (cache == null || cache.isEmpty()) {
             toast("Сначала дождитесь индексации строк");
             return;

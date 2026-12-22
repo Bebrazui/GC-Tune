@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
@@ -111,6 +113,8 @@ class SettingsThemeUiState {
     var searchStatus by mutableStateOf("")
     var searchResults by mutableStateOf<List<SettingsStringRowItem>>(emptyList())
     var showBulkReplace by mutableStateOf(false)
+    var targetPkg by mutableStateOf("com.android.settings")
+    var targetTint by mutableStateOf(false)
 
     var presetStatus by mutableStateOf("")
 }
@@ -138,6 +142,9 @@ interface SettingsThemeCallbacks {
     fun onBulkReplace()
     fun onApplyCustomStrings()
     fun onResetCustomStrings()
+    fun onSelectTargetPkg(pkg: String)
+    fun onPickCustomTargetPkg()
+    fun onToggleTargetTint(enabled: Boolean)
 
     fun onExportJson()
     fun onImportJson()
@@ -633,6 +640,69 @@ private fun SettingsTextsSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
+            // Target package selector
+            val pkgOptions = listOf(
+                "com.android.settings" to "Settings",
+                "com.android.systemui" to "SystemUI",
+                "com.vivo.upslide" to "UpSlide",
+                "com.bbk.launcher2" to "Launcher",
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                pkgOptions.forEach { (pkg, label) ->
+                    val selected = state.targetPkg == pkg
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) cs.primaryContainer else cs.surfaceContainerLow,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { callbacks.onSelectTargetPkg(pkg) },
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                val isCustom = pkgOptions.none { it.first == state.targetPkg }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isCustom) cs.primaryContainer else cs.surfaceContainerLow,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { callbacks.onPickCustomTargetPkg() },
+                ) {
+                    Text(
+                        text = if (isCustom) state.targetPkg else "Другой…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isCustom) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+            if (state.targetPkg != "com.android.settings") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Применить выбранный акцент к ${state.targetPkg}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.targetTint,
+                        onCheckedChange = { callbacks.onToggleTargetTint(it) },
+                    )
+                }
+            }
             TonalTextInput(
                 value = state.searchQuery,
                 onValueChange = {

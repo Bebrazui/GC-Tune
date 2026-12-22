@@ -497,6 +497,11 @@ public class NavAssistDaemon {
             List<ActivityManager.RunningTaskInfo> tasks = invokeGetTasks(6);
             if (tasks == null || tasks.isEmpty()) return;
 
+            Uri matchedData = null;
+            String matchedType = null;
+            String matchedUriStr = null;
+            boolean removedAny = false;
+
             for (ActivityManager.RunningTaskInfo ti : tasks) {
                 if (ti == null || ti.baseIntent == null) continue;
                 if (!isStockInstaller(ti.baseActivity) && !isStockInstaller(ti.topActivity)) continue;
@@ -520,34 +525,43 @@ public class NavAssistDaemon {
                         || lower.contains(".apk?");
                 if (!looksApk) continue;
 
-                long now = System.currentTimeMillis();
-                if (ti.taskId == lastTaskId && (now - lastHandleMs) < 1500L) return;
-                if (uriStr.equals(lastUri) && (now - lastHandleMs) < 1000L) return;
-                lastTaskId = ti.taskId;
-                lastUri = uriStr;
-                lastHandleMs = now;
-
                 try {
                     if (removeTaskMethod != null) removeTaskMethod.invoke(atm, ti.taskId);
                 } catch (Throwable ignored) {}
-                killStockInstallerUi();
+                removedAny = true;
 
-                String origName = extractFileName(data);
-                String ext = detectExt(origName);
-                String stagedPath = stageIncomingUri(data, ext);
-
-                if (stagedPath != null) {
-                    launchOverlay("file://" + stagedPath,
-                            type != null ? type : "application/vnd.android.package-archive",
-                            origName);
-                } else {
-                    grantUriRead(data);
-                    launchOverlay(uriStr,
-                            type != null ? type : "application/vnd.android.package-archive",
-                            origName);
+                long now = System.currentTimeMillis();
+                if (ti.taskId == lastTaskId && (now - lastHandleMs) < 3000L) continue;
+                if (uriStr.equals(lastUri) && (now - lastHandleMs) < 3000L) continue;
+                if (matchedData == null) {
+                    lastTaskId = ti.taskId;
+                    lastUri = uriStr;
+                    lastHandleMs = now;
+                    matchedData = data;
+                    matchedType = type;
+                    matchedUriStr = uriStr;
                 }
-                break;
             }
+
+            if (!removedAny) return;
+            killStockInstallerUi(true);
+            if (matchedData == null) return;
+
+            String origName = extractFileName(matchedData);
+            String ext = detectExt(origName);
+            String stagedPath = stageIncomingUri(matchedData, ext);
+
+            if (stagedPath != null) {
+                launchOverlay("file://" + stagedPath,
+                        matchedType != null ? matchedType : "application/vnd.android.package-archive",
+                        origName);
+            } else {
+                grantUriRead(matchedData);
+                launchOverlay(matchedUriStr,
+                        matchedType != null ? matchedType : "application/vnd.android.package-archive",
+                        origName);
+            }
+            killStockInstallerUi(false);
         } catch (Throwable ignored) {}
     }
 
@@ -559,11 +573,29 @@ public class NavAssistDaemon {
                 || cls.endsWith("PackageInstallerActivity");
     }
 
-    private static void killStockInstallerUi() {
+    private static void killStockInstallerUi(boolean sync) {
         try {
-            Runtime.getRuntime().exec(new String[]{
+            java.lang.Process p = Runtime.getRuntime().exec(new String[]{
                     "sh", "-c", "am force-stop " + STOCK_PKG + " >/dev/null 2>&1"
             });
+            if (sync) {
+                p.waitFor(1500L, TimeUnit.MILLISECONDS);
+                closeProc(p);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void cleanupOldIncoming(File dir, String keepName) {
+        try {
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                String n = f.getName();
+                if (!n.startsWith("incoming")) continue;
+                if (n.equals(keepName)) continue;
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -581,37 +613,56 @@ public class NavAssistDaemon {
             //noinspection ResultOfMethodCallIgnored
             dir.setExecutable(true, false);
 
-            String dst = INBOX_DIR + "/incoming" + ext;
+            String finalName = "incoming_" + System.currentTimeMillis() + ext;
+            String dst = INBOX_DIR + "/" + finalName;
+            String tmp = dst + ".part";
             String scheme = data.getScheme();
             if ("file".equals(scheme) && data.getPath() != null) {
                 try (FileInputStream fis = new FileInputStream(data.getPath());
-                     FileOutputStream fos = new FileOutputStream(dst)) {
+                     FileOutputStream fos = new FileOutputStream(tmp)) {
                     byte[] buf = new byte[65536];
                     int n;
                     while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
                     fos.flush();
                 }
-                File f = new File(dst);
+                File tf = new File(tmp);
+                File df = new File(dst);
+                if (!tf.isFile() || tf.length() <= 100 || !tf.renameTo(df)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tf.delete();
+                    return null;
+                }
                 //noinspection ResultOfMethodCallIgnored
-                f.setReadable(true, false);
+                df.setReadable(true, false);
                 //noinspection ResultOfMethodCallIgnored
-                f.setWritable(true, false);
-                if (f.isFile() && f.length() > 100) return dst;
-                return null;
+                df.setWritable(true, false);
+                cleanupOldIncoming(dir, finalName);
+                return dst;
             }
+            String qTmp = singleQuote(tmp);
             String qDst = singleQuote(dst);
             String qDir = singleQuote(INBOX_DIR);
             String copyCmd = "mkdir -p " + qDir
                     + " && chmod 777 " + qDir
+                    + " && rm -f " + qTmp
                     + " && content read --uri " + singleQuote(data.toString())
-                    + " > " + qDst
+                    + " > " + qTmp
+                    + " && test -s " + qTmp
+                    + " && mv -f " + qTmp + " " + qDst
                     + " && chmod 666 " + qDst;
             java.lang.Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", copyCmd});
             int rc = p.waitFor();
             closeProc(p);
-            if (rc != 0) return null;
+            if (rc != 0) {
+                //noinspection ResultOfMethodCallIgnored
+                new File(tmp).delete();
+                return null;
+            }
             File f = new File(dst);
-            if (f.isFile() && f.length() > 100) return dst;
+            if (f.isFile() && f.length() > 100) {
+                cleanupOldIncoming(dir, finalName);
+                return dst;
+            }
         } catch (Throwable ignored) {}
         return null;
     }
