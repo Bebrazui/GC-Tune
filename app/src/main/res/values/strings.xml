@@ -288,4 +288,5 @@
     <string name="st_edit_save_only">В список</string>
     <string name="st_edit_apply_now">Применить</string>
     <string name="st_pick_pkg_title">Пакет для темы и текста</string>
+    <string name="st_photo_compat_note">Замена изображения работает не на всех прошивках (на части глобальных версий и Android 17 система игнорирует подмену картинки в архиве темы).</string>
 </resources>

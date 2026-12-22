@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
@@ -561,6 +562,32 @@ private fun SettingsAboutSection(
             chipLabel = state.strChipLabel.ifEmpty { "CPU" },
             modifier = Modifier.weight(1f),
         )
+    }
+
+    // Compatibility notice: About photo replacement depends on firmware ThemeResources
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.secondaryContainer,
+        contentColor = cs.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = cs.onSecondaryContainer,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.st_photo_compat_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSecondaryContainer,
+            )
+        }
     }
 
     // About Phone photo card

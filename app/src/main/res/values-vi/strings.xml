@@ -288,4 +288,5 @@
     <string name="st_edit_save_only">Lưu</string>
     <string name="st_edit_apply_now">Áp dụng</string>
     <string name="st_pick_pkg_title">Gói đích</string>
+    <string name="st_photo_compat_note">Thay ảnh không hoạt động trên mọi bản ROM (một số bản Global và Android 17 bỏ qua ghi đè ảnh trong gói chủ đề).</string>
 </resources>

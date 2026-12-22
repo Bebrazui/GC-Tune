@@ -288,4 +288,5 @@
     <string name="st_edit_save_only">暂存</string>
     <string name="st_edit_apply_now">立即应用</string>
     <string name="st_pick_pkg_title">目标包名</string>
+    <string name="st_photo_compat_note">替换图片并非在所有固件上都有效（部分国际版和 Android 17 系统会忽略主题包中的图片覆盖）。</string>
 </resources>

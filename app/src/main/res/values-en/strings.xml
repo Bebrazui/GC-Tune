@@ -288,4 +288,5 @@
     <string name="st_edit_save_only">Save</string>
     <string name="st_edit_apply_now">Apply</string>
     <string name="st_pick_pkg_title">Target package</string>
+    <string name="st_photo_compat_note">Photo replacement does not work on all firmware builds (some Global and Android 17 ROMs ignore drawable overrides inside the theme archive).</string>
 </resources>
