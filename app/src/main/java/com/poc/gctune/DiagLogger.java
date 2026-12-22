@@ -125,6 +125,42 @@ public final class DiagLogger {
             sb.append("current_game_package error: ").append(t.getMessage()).append('\n');
         }
 
+        // 3b. Capability Probe (staging dirs, About photo cache, assistant)
+        sb.append("\n--- Capability Probe ---\n");
+        try {
+            File dl = new File(android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS), "gctune");
+            sb.append("Download/gctune: exists=").append(dl.exists())
+                    .append(" dir=").append(dl.isDirectory())
+                    .append(" rw=").append(dl.canRead()).append('/').append(dl.canWrite()).append('\n');
+            File dlZip = new File(dl, "settings_theme.zip");
+            if (dlZip.exists()) sb.append("  settings_theme.zip bytes=").append(dlZip.length()).append('\n');
+        } catch (Throwable t) {
+            sb.append("Download/gctune err: ").append(t.getMessage()).append('\n');
+        }
+        try {
+            File ext = ctx.getExternalFilesDir(null);
+            sb.append("ExternalFilesDir: ").append(ext != null ? ext.getAbsolutePath() : "null")
+                    .append(ext != null ? (" rw=" + ext.canRead() + "/" + ext.canWrite()) : "").append('\n');
+        } catch (Throwable t) {
+            sb.append("ExternalFilesDir err: ").append(t.getMessage()).append('\n');
+        }
+        try {
+            File fd = ctx.getFilesDir();
+            for (String n : new String[]{"about_card_active.png", "about_card_active.webp", "about_card_active.jpg"}) {
+                File f = new File(fd, n);
+                sb.append("  ").append(n).append(": ").append(f.exists() ? (f.length() + "B") : "missing").append('\n');
+            }
+        } catch (Throwable ignored) {}
+        try {
+            android.content.ContentResolver cr = ctx.getContentResolver();
+            sb.append("assistant: ").append(Settings.Secure.getString(cr, "assistant")).append('\n');
+            sb.append("voice_interaction_service: ").append(Settings.Secure.getString(cr, "voice_interaction_service")).append('\n');
+            sb.append("nav_wake_up_switch: ").append(Settings.Global.getString(cr, "system_navigation_wake_up_switch")).append('\n');
+        } catch (Throwable t) {
+            sb.append("assistant read err: ").append(t.getMessage()).append('\n');
+        }
+
         // 4. Settings & Modules
         sb.append("\n--- Settings & Modules ---\n");
         try {

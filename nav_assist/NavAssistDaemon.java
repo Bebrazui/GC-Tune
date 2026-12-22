@@ -39,8 +39,8 @@ import java.util.concurrent.TimeUnit;
 public class NavAssistDaemon {
     // Nav bar monitor constants
     private static final long HOLD_MS = 380L;
-    private static final float SLOP_PX = 28f;
-    private static final int BOTTOM_ZONE_PX = 100;
+    private static final float SLOP_PX_FALLBACK = 28f;
+    private static final int BOTTOM_ZONE_PX_FALLBACK = 100;
     private static final String MONITOR_NAME = "gct-nav-assist";
     private static final String NAV_FLAG = "/data/bbkcore/theme/.gct_nav.on";
     private static final String NAV_PID = "/data/bbkcore/theme/.gct_nav.pid";
@@ -100,6 +100,7 @@ public class NavAssistDaemon {
     private static float downX, downY;
     private static long lastFireAt = 0L;
     private static Point cachedDisplaySize;
+    private static int cachedDensityDpi = 0;
 
     private static void log(String msg) {
         try {
@@ -199,9 +200,15 @@ public class NavAssistDaemon {
                 flags = 7;
                 tag = "voice_cts";
             }
-            Object res = voiceShowMethod.getParameterCount() == 4
-                    ? voiceShowMethod.invoke(voiceSvc, null, b, flags, "hyperOS_home")
-                    : voiceShowMethod.invoke(voiceSvc, null, b, flags);
+            Object res;
+            if (voiceShowMethod.getParameterCount() == 4) {
+                res = voiceShowMethod.invoke(voiceSvc, null, b, flags, null);
+                if (!Boolean.TRUE.equals(res)) {
+                    res = voiceShowMethod.invoke(voiceSvc, null, b, flags, "android");
+                }
+            } else {
+                res = voiceShowMethod.invoke(voiceSvc, null, b, flags);
+            }
             if (Boolean.TRUE.equals(res)) {
                 log("FIRE " + tag);
                 return true;
@@ -260,13 +267,49 @@ public class NavAssistDaemon {
             if (info != null) {
                 int w = info.getClass().getField("logicalWidth").getInt(info);
                 int h = info.getClass().getField("logicalHeight").getInt(info);
+                try {
+                    cachedDensityDpi = info.getClass().getField("logicalDensityDpi").getInt(info);
+                } catch (Throwable ignored) {}
                 if (w > 0 && h > 0) {
                     cachedDisplaySize = new Point(w, h);
                     return cachedDisplaySize;
                 }
             }
         } catch (Throwable ignored) {}
-        return new Point(1260, 2800);
+        try {
+            java.lang.Process proc = Runtime.getRuntime().exec(new String[]{"wm", "size"});
+            byte[] buf = new byte[256];
+            int n = proc.getInputStream().read(buf);
+            proc.waitFor(2, TimeUnit.SECONDS);
+            closeProc(proc);
+            if (n > 0) {
+                String out = new String(buf, 0, n, "UTF-8");
+                int colon = out.lastIndexOf(':');
+                if (colon >= 0) {
+                    String dim = out.substring(colon + 1).trim();
+                    String[] parts = dim.split("x");
+                    if (parts.length == 2) {
+                        int w = Integer.parseInt(parts[0].trim());
+                        int h = Integer.parseInt(parts[1].trim());
+                        if (w > 0 && h > 0) {
+                            cachedDisplaySize = new Point(w, h);
+                            return cachedDisplaySize;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return new Point(1080, 2400);
+    }
+
+    private static int getBottomZonePx(int displayH) {
+        return Math.max(48, Math.round(displayH * 0.042f));
+    }
+
+    private static float getSlopPx() {
+        int dpi = cachedDensityDpi;
+        if (dpi > 0) return Math.max(12f, 10f * (dpi / 160f));
+        return SLOP_PX_FALLBACK;
     }
 
     private static Object openMonitor() throws Exception {
@@ -301,7 +344,7 @@ public class NavAssistDaemon {
             Point sz = getDisplaySize();
             float x = ev.getRawX();
             float y = ev.getRawY();
-            boolean inBottom = y >= (sz.y - BOTTOM_ZONE_PX);
+            boolean inBottom = y >= (sz.y - getBottomZonePx(sz.y));
             boolean inCenter = x >= (sz.x * 0.22f) && x <= (sz.x * 0.78f);
             if (inBottom && inCenter) {
                 tracking = true;
@@ -320,7 +363,8 @@ public class NavAssistDaemon {
         } else if (action == MotionEvent.ACTION_MOVE && tracking) {
             float dx = ev.getRawX() - downX;
             float dy = ev.getRawY() - downY;
-            if (dx * dx + dy * dy > SLOP_PX * SLOP_PX) {
+            float slop = getSlopPx();
+            if (dx * dx + dy * dy > slop * slop) {
                 tracking = false;
                 if (h != null) h.removeCallbacks(fireAssist);
             }
@@ -836,10 +880,18 @@ public class NavAssistDaemon {
     }
 
     private static void escapeCgroup(int pid) {
-        try (FileOutputStream fos = new FileOutputStream(
-                "/sys/fs/cgroup/system/uid_1000/cgroup.procs")) {
-            fos.write(Integer.toString(pid).getBytes());
-        } catch (Throwable ignored) {}
+        String[] paths = {
+                "/sys/fs/cgroup/system/uid_1000/cgroup.procs",
+                "/sys/fs/cgroup/uid_1000/cgroup.procs",
+                "/dev/cpuctl/cgroup.procs"
+        };
+        byte[] data = Integer.toString(pid).getBytes();
+        for (String path : paths) {
+            try (FileOutputStream fos = new FileOutputStream(path)) {
+                fos.write(data);
+                return;
+            } catch (Throwable ignored) {}
+        }
     }
 
     public static void main(String[] args) {

@@ -166,7 +166,8 @@ public class Main extends ComponentActivity {
             + "if [ $ex = 1 ];then :;else setsid sh -c 'W=gctw;P=/data/bbkcore/theme/.gctw.pid;H=/data/bbkcore/theme/.gctw.sh;"
             + "trap : HUP PIPE;"
             // Escape GameCube's per-process cgroup so killProcessGroup/freezer won't kill us.
-            + "echo $$ >/sys/fs/cgroup/system/uid_1000/cgroup.procs 2>/dev/null;"
+            + "for cg in /sys/fs/cgroup/system/uid_1000/cgroup.procs /sys/fs/cgroup/uid_1000/cgroup.procs /dev/cpuctl/cgroup.procs; do "
+            + "[ -w \"$cg\" ]&&echo $$ >\"$cg\" 2>/dev/null&&break; done;"
             // Daemon owns the lock: write our own real PID before entering the loop.
             + "echo $$ >$P 2>/dev/null;"
             // Write deduplicating wake handler (reads gc_tune_cmd only; ignores socket input).
@@ -1072,15 +1073,15 @@ public class Main extends ComponentActivity {
                 writeSystemFlag(scope, key, value, false);
             }
             @Override public void onRestartLauncher() {
-                boolean ok = apply("am force-stop com.bbk.launcher2 >/dev/null 2>&1; echo LAUNCHER_RESTARTED");
+                boolean ok = apply("am force-stop com.bbk.launcher2 2>&1 && echo LAUNCHER_RESTARTED || echo LAUNCHER_FAIL");
                 if (miscUiState != null) {
-                    miscUiState.setFlagsStatus(ok ? "Лаунчер перезапущен" : "Нет ответа от uid 1000");
+                    miscUiState.setFlagsStatus(ok ? "Команда перезапуска лаунчера отправлена" : "Нет ответа от uid 1000");
                 }
             }
             @Override public void onRestartSystemUi() {
-                boolean ok = apply("am crash com.android.systemui >/dev/null 2>&1; echo SYSUI_RESTARTED");
+                boolean ok = apply("am crash com.android.systemui 2>&1 && echo SYSUI_RESTARTED || echo SYSUI_FAIL");
                 if (miscUiState != null) {
-                    miscUiState.setFlagsStatus(ok ? "SystemUI перезапущен" : "Нет ответа от uid 1000");
+                    miscUiState.setFlagsStatus(ok ? "Команда перезапуска SystemUI отправлена" : "Нет ответа от uid 1000");
                 }
             }
         });
@@ -1089,6 +1090,7 @@ public class Main extends ComponentActivity {
 
     private void writeSystemFlag(String scope, String key, String value, boolean isInt) {
         boolean ok = false;
+        String crErr = null;
         try {
             if ("global".equals(scope)) {
                 if (isInt) Settings.Global.putInt(cr, key, Integer.parseInt(value));
@@ -1101,15 +1103,22 @@ public class Main extends ComponentActivity {
                 else Settings.System.putString(cr, key, value);
             }
             ok = true;
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            crErr = t.getClass().getSimpleName() + ": " + t.getMessage();
+            DiagLogger.log("Flag", "CR put failed " + scope + "/" + key + " -> " + crErr);
+        }
         if (!ok) {
             String q = value.replace("'", "'\\''");
-            ok = apply("settings put " + scope + " " + key + " '" + q + "'");
+            boolean queued = apply("settings put " + scope + " " + key + " '" + q + "' 2>&1 && echo FLAG_OK:" + key + " || echo FLAG_FAIL:" + key);
+            if (miscUiState != null) {
+                miscUiState.setFlagsStatus(queued
+                        ? ("Отправлено через uid 1000: " + key + " = " + (value.isEmpty() ? "(пусто)" : value))
+                        : ("Не удалось записать " + key + (crErr != null ? " (" + crErr + ")" : "")));
+            }
+            return;
         }
         if (miscUiState != null) {
-            miscUiState.setFlagsStatus(ok
-                    ? (key + " = " + (value.isEmpty() ? "(пусто)" : value))
-                    : ("Не удалось записать " + key));
+            miscUiState.setFlagsStatus(key + " = " + (value.isEmpty() ? "(пусто)" : value));
         }
     }
 
@@ -2485,9 +2494,9 @@ public class Main extends ComponentActivity {
                 + " PKG=$(pm list packages 2>/dev/null | sed 's/^package://' | while read q;"
                 + " do [ \"$(echo \"$q\" | tr -d .)\" = \"$LE\" ] && echo \"$q\"; done | head -n1);"
                 + " case \"$PKG\" in *.*.*) am force-stop \"$PKG\";; esac;"
-                + " echo \"$LIST\" | while read T; do cat \"$S\" > \"$T\" 2>/dev/null;"
-                + " B=$(md5sum \"$T\" | cut -d' ' -f1);"
-                + " if [ \"$A\" = \"$B\" ]; then echo OK:$T; else echo FAIL:$T; fi; done;"
+                + " echo \"$LIST\" | while read T; do ERR=$(cat \"$S\" > \"$T\" 2>&1);"
+                + " B=$(md5sum \"$T\" 2>/dev/null | cut -d' ' -f1);"
+                + " if [ \"$A\" = \"$B\" ]; then echo OK:$T; else echo \"FAIL:$T $ERR\"; fi; done;"
                 + " echo FOUND=$(echo \"$LIST\" | wc -l);"
                 + " case \"$PKG\" in *.*.*) "
                 + " ACT=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER \"$PKG\" 2>/dev/null | tail -n1);"
@@ -3495,7 +3504,7 @@ public class Main extends ComponentActivity {
         // 1) stage the new icons first so nothing is half-swapped if we bail out
         sb.append("NEW=$TD/.icons_gctune_new;");
         sb.append("rm -rf $NEW 2>/dev/null; mkdir -p $NEW;");
-        sb.append("for f in \"$SRC\"/*.png; do [ -f \"$f\" ] && cp \"$f\" $NEW/ 2>/dev/null; done;");
+        sb.append("for f in \"$SRC\"/*.png; do [ -f \"$f\" ] && cp \"$f\" $NEW/ 2>&1 || true; done;");
         sb.append("[ -n \"$(ls -A $NEW)\" ] || { echo NO_ICONS; rm -rf $NEW; exit 0; };");
         // 2) The launcher keys its icon cache on theme_icons_style_explore —
         // without a flip it keeps serving the OLD bitmaps for already-cached
@@ -3506,26 +3515,26 @@ public class Main extends ComponentActivity {
         // (one more observer reload, now with the new icons in place).
         sb.append("OLD=$(settings get system theme_icons_style_explore 2>/dev/null);");
         sb.append("rm -rf $TD/icons 2>/dev/null;");
-        sb.append("settings put system theme_icons_style_explore 1 >/dev/null 2>&1;");
-        sb.append("settings put global theme_icons_style_explore 1 >/dev/null 2>&1;");
+        sb.append("settings put system theme_icons_style_explore 1 >/dev/null 2>&1 || echo SET_STYLE_FAIL;");
+        sb.append("settings put global theme_icons_style_explore 1 >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
         sb.append("echo FLIP=$(settings get system theme_icons_style_explore 2>/dev/null);");
-        sb.append("settings put system theme_icons_style_explore 2 >/dev/null 2>&1;");
-        sb.append("settings put global theme_icons_style_explore 2 >/dev/null 2>&1;");
+        sb.append("settings put system theme_icons_style_explore 2 >/dev/null 2>&1 || true;");
+        sb.append("settings put global theme_icons_style_explore 2 >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
-        sb.append("settings put system theme_icons_style_explore 1 >/dev/null 2>&1;");
-        sb.append("settings put global theme_icons_style_explore 1 >/dev/null 2>&1;");
+        sb.append("settings put system theme_icons_style_explore 1 >/dev/null 2>&1 || true;");
+        sb.append("settings put global theme_icons_style_explore 1 >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
         // 4) install the new icons while the launcher just reloaded with an
         // empty theme dir, then bring it up for real
-        sb.append("mkdir -p $TD/icons 2>/dev/null;");
-        sb.append("for f in $NEW/*.png; do [ -f \"$f\" ] && cp \"$f\" $TD/icons/ 2>/dev/null; done;");
+        sb.append("mkdir -p $TD/icons 2>&1 || echo MKDIR_ICONS_FAIL;");
+        sb.append("for f in $NEW/*.png; do [ -f \"$f\" ] && cp \"$f\" $TD/icons/ 2>&1 || echo \"CP_ICON_FAIL:$f\"; done;");
         sb.append("rm -rf $NEW;");
-        sb.append("chmod -R 777 $TD/icons 2>/dev/null;");
-        sb.append("restorecon -RF $TD/icons 2>/dev/null;");
+        sb.append("chmod -R 777 $TD/icons 2>&1 || echo CHMOD_ICONS_FAIL;");
+        sb.append("restorecon -RF $TD/icons 2>&1 || echo RESTORECON_ICONS_FAIL;");
         sb.append("N=$(ls $TD/icons 2>/dev/null | wc -l);");
         sb.append("if [ -n \"$OLD\" ] && [ \"$OLD\" != null ]; then ");
         sb.append("settings put system theme_icons_style_explore \"$OLD\" >/dev/null 2>&1;");
@@ -4834,16 +4843,26 @@ public class Main extends ComponentActivity {
     private String buildSettingsDeployCommand(String stagedZip, String settingsAction, String marker) {
         if (stagedZip == null) {
             return "rm -f /data/bbkcore/theme/com.android.settings "
-                    + "&& am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
-                    + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + ";";
+                    + "&& { am force-stop com.android.settings 2>&1; sleep 0.3; "
+                    + "am start -a " + settingsAction + " >/dev/null 2>&1 && echo " + marker + " || echo START_FAIL; } "
+                    + "|| echo DEPLOY_FAIL;";
         }
-        return "rm -f /data/bbkcore/theme/com.android.settings "
-                + "&& cp '" + stagedZip + "' /data/bbkcore/theme/com.android.settings "
-                + "&& chmod 644 /data/bbkcore/theme/com.android.settings "
-                + "&& test -s /data/bbkcore/theme/com.android.settings "
-                + "&& { rm -f '" + stagedZip + "'; am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
+        return "SRC='" + stagedZip + "'; "
+                + "if [ ! -s \"$SRC\" ]; then "
+                + "  for alt in /storage/emulated/0/Download/gctune/settings_theme.zip /sdcard/Download/gctune/settings_theme.zip /storage/emulated/0/Android/data/com.poc.gctune/files/settings_theme.zip; do "
+                + "    [ -s \"$alt\" ] && SRC=\"$alt\" && break; "
+                + "  done; "
+                + "fi; "
+                + "if [ ! -s \"$SRC\" ]; then echo DEPLOY_FAIL; echo SRC_MISSING; exit 1; fi; "
+                + "TMP=/data/bbkcore/theme/com.android.settings.tmp; "
+                + "rm -f \"$TMP\" "
+                + "&& cp \"$SRC\" \"$TMP\" "
+                + "&& chmod 644 \"$TMP\" "
+                + "&& test -s \"$TMP\" "
+                + "&& mv -f \"$TMP\" /data/bbkcore/theme/com.android.settings "
+                + "&& { rm -f \"$SRC\"; am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
                 + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + "; } "
-                + "|| echo DEPLOY_FAIL";
+                + "|| { rm -f \"$TMP\"; echo DEPLOY_FAIL; }";
     }
 
     private void writeMonetOverlaySetting(int color, boolean reset) {
@@ -5170,6 +5189,26 @@ public class Main extends ComponentActivity {
         return webp;
     }
 
+    /** Reads the actual pixel dimensions of the stock About-card drawable from Settings.apk. */
+    private int[] resolveAboutCardDimensions() {
+        try {
+            android.content.res.Resources sRes = getPackageManager()
+                    .getResourcesForApplication("com.android.settings");
+            java.util.List<String[]> targets = resolveAboutImgTargets();
+            for (String[] t : targets) {
+                int id = sRes.getIdentifier(t[0], "drawable", "com.android.settings");
+                if (id == 0) continue;
+                BitmapFactory.Options bo = new BitmapFactory.Options();
+                bo.inJustDecodeBounds = true;
+                BitmapFactory.decodeResource(sRes, id, bo);
+                if (bo.outWidth > 100 && bo.outHeight > 100) {
+                    return new int[]{bo.outWidth, bo.outHeight};
+                }
+            }
+        } catch (Throwable ignored) {}
+        return new int[]{1248, 824};
+    }
+
     private static Bitmap centerCropScale(Bitmap src, int dstW, int dstH) {
         int sw = src.getWidth();
         int sh = src.getHeight();
@@ -5226,7 +5265,8 @@ public class Main extends ComponentActivity {
                         }
                     }
                     if (decoded == null) throw new IllegalStateException("не удалось декодировать фото");
-                    final Bitmap cardBmp = centerCropScale(decoded, 1248, 824);
+                    int[] targetDim = resolveAboutCardDimensions();
+                    final Bitmap cardBmp = centerCropScale(decoded, targetDim[0], targetDim[1]);
                     if (decoded != cardBmp) decoded.recycle();
 
                     ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
@@ -5461,12 +5501,22 @@ public class Main extends ComponentActivity {
         if (stagedZip == null) {
             return "rm -f '" + target + "' && " + reload + "; echo " + marker + ";";
         }
-        return "rm -f '" + target + "' "
-                + "&& cp '" + stagedZip + "' '" + target + "' "
-                + "&& chmod 644 '" + target + "' "
-                + "&& test -s '" + target + "' "
-                + "&& { rm -f '" + stagedZip + "'; " + reload + "; echo " + marker + "; } "
-                + "|| echo DEPLOY_FAIL";
+        String fname = "theme_" + pkg + ".zip";
+        return "SRC='" + stagedZip + "'; "
+                + "if [ ! -s \"$SRC\" ]; then "
+                + "  for alt in '/storage/emulated/0/Download/gctune/" + fname + "' '/sdcard/Download/gctune/" + fname + "' '/storage/emulated/0/Android/data/com.poc.gctune/files/" + fname + "'; do "
+                + "    [ -s \"$alt\" ] && SRC=\"$alt\" && break; "
+                + "  done; "
+                + "fi; "
+                + "if [ ! -s \"$SRC\" ]; then echo DEPLOY_FAIL; echo SRC_MISSING; exit 1; fi; "
+                + "TMP='" + target + ".tmp'; "
+                + "rm -f \"$TMP\" "
+                + "&& cp \"$SRC\" \"$TMP\" "
+                + "&& chmod 644 \"$TMP\" "
+                + "&& test -s \"$TMP\" "
+                + "&& mv -f \"$TMP\" '" + target + "' "
+                + "&& { rm -f \"$SRC\"; " + reload + "; echo " + marker + "; } "
+                + "|| { rm -f \"$TMP\"; echo DEPLOY_FAIL; }";
     }
 
     private void showPickTargetPkgDialog() {
