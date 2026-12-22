@@ -213,6 +213,7 @@
     <string name="misc_a11y_sub">При выключении служба работает только на автозапуск</string>
     <string name="misc_assist_section">Системный ассистент</string>
     <string name="misc_pick_assist">Выбрать ассистента</string>
+    <string name="misc_restore_assist">Сток</string>
     <string name="misc_nav_assist">Зажатие полоски запускает ассистента</string>
     <string name="misc_copilot_off">Отключить BlueLM Copilot на полоске</string>
     <string name="misc_tweaks_section">Системные твики</string>

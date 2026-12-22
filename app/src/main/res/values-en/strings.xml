@@ -213,6 +213,7 @@
     <string name="misc_a11y_sub">When off, service only handles boot auto-start</string>
     <string name="misc_assist_section">System assistant</string>
     <string name="misc_pick_assist">Choose assistant</string>
+    <string name="misc_restore_assist">Stock</string>
     <string name="misc_nav_assist">Hold nav bar to launch assistant</string>
     <string name="misc_copilot_off">Disable BlueLM Copilot on nav bar</string>
     <string name="misc_tweaks_section">System tweaks</string>

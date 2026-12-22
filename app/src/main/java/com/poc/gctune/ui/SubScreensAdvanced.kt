@@ -42,6 +42,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -1003,6 +1004,7 @@ interface MiscCallbacks {
     fun onToggleA11yFull(enabled: Boolean)
 
     fun onPickAssistant()
+    fun onRestoreStockAssistant()
     fun onToggleNavAssist(enabled: Boolean)
     fun onToggleCopilotOff(enabled: Boolean)
 
@@ -1147,12 +1149,23 @@ fun MiscScreen(
                         color = cs.primary,
                     )
                 }
-                FilledTonalButton(
-                    onClick = { callbacks.onPickAssistant() },
-                    shapes = ButtonDefaults.shapes(),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(stringResource(R.string.misc_pick_assist))
+                    FilledTonalButton(
+                        onClick = { callbacks.onPickAssistant() },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.misc_pick_assist))
+                    }
+                    OutlinedButton(
+                        onClick = { callbacks.onRestoreStockAssistant() },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.misc_restore_assist))
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

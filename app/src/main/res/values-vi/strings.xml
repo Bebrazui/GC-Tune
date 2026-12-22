@@ -213,6 +213,7 @@
     <string name="misc_a11y_sub">Khi tắt, dịch vụ chỉ tự khởi động cùng máy</string>
     <string name="misc_assist_section">Trợ lý hệ thống</string>
     <string name="misc_pick_assist">Chọn trợ lý</string>
+    <string name="misc_restore_assist">Mặc định</string>
     <string name="misc_nav_assist">Giữ thanh điều hướng để mở trợ lý</string>
     <string name="misc_copilot_off">Tắt BlueLM Copilot trên thanh điều hướng</string>
     <string name="misc_tweaks_section">Tinh chỉnh hệ thống</string>

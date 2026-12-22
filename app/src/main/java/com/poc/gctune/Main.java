@@ -382,6 +382,7 @@ public class Main extends ComponentActivity {
     private TextView aboutImgStatus;
     private boolean aboutImgStagedReady = false;
     private boolean aboutImgStaging = false;
+    private static volatile java.util.List<String[]> sAboutImgTargetsCache;
     private boolean aboutImgRun = false;
     private EditText aboutDevNameValueInput;
     private EditText aboutStrDevInput;
@@ -802,6 +803,8 @@ public class Main extends ComponentActivity {
         stUiState.setValue(Math.max(15f, hsv[2] * 100f));
         stUiState.setColorStatus(getString(R.string.st_status_idle));
         stUiState.setAboutPhotoStatus(getString(R.string.st_photo_idle));
+        aboutImgStagedReady = new File(getFilesDir(), "about_card_staged.png").exists()
+                && new File(getFilesDir(), "about_card_staged.webp").exists();
 
         if (prefs.getBoolean("about_img_active", false)) {
             File savedPreview = new File(getFilesDir(), "about_card_active.png");
@@ -964,6 +967,7 @@ public class Main extends ComponentActivity {
                 updateMiscStatus();
             }
             @Override public void onPickAssistant() { pickSystemAssistant(); }
+            @Override public void onRestoreStockAssistant() { restoreStockAssistant(); }
             @Override public void onToggleNavAssist(boolean enabled) {
                 prefs.edit().putBoolean("nav_assist_on", enabled).apply();
                 miscUiState.setNavAssistOn(enabled);
@@ -4681,20 +4685,37 @@ public class Main extends ComponentActivity {
             if (imgActive) {
                 byte[] pngBytes = readFileBytes(actPng);
                 byte[] webpBytes = readFileBytes(actWebp);
-                String shortName = prefs.getString("about_img_short", "CJo.webp");
+                File actJpg = new File(getFilesDir(), "about_card_active.jpg");
+                byte[] jpgBytes = actJpg.exists() ? readFileBytes(actJpg) : null;
+                java.util.List<String[]> targets = resolveAboutImgTargets();
+                java.util.LinkedHashSet<String> written = new java.util.LinkedHashSet<>();
                 String[] prefixes = {"", "res/", "drawable/", "res/drawable/",
                         "drawable-sw360dp-xxxhdpi/", "drawable-sw360dp-xxhdpi/",
                         "drawable-xxxhdpi/", "drawable-xxhdpi/"};
+                for (String[] t : targets) {
+                    String entryName = t[0];
+                    String fullPath = t[1];
+                    String shortName = t[2];
+                    // Exact resource path from Settings.apk (e.g. res/bqd.webp)
+                    putZipBytes(zos, written, fullPath,
+                            bytesForImageExt(fullPath, pngBytes, webpBytes, jpgBytes));
+                    for (String p : prefixes) {
+                        String en = p + shortName;
+                        putZipBytes(zos, written, en,
+                                bytesForImageExt(en, pngBytes, webpBytes, jpgBytes));
+                    }
+                    for (String ext : new String[]{".png", ".webp"}) {
+                        byte[] data = ".png".equals(ext) ? pngBytes : webpBytes;
+                        for (String p : prefixes) {
+                            putZipBytes(zos, written, p + entryName + ext, data);
+                        }
+                    }
+                }
+                // Legacy alias for old OriginOS versions where the drawable name
+                // was about_phone_origin_os_img and the theme loader matched the name.
                 for (String p : prefixes) {
-                    zos.putNextEntry(new ZipEntry(p + "about_phone_origin_os_img.png"));
-                    zos.write(pngBytes);
-                    zos.closeEntry();
-                    zos.putNextEntry(new ZipEntry(p + "about_phone_origin_os_img.webp"));
-                    zos.write(webpBytes);
-                    zos.closeEntry();
-                    zos.putNextEntry(new ZipEntry(p + shortName));
-                    zos.write(webpBytes);
-                    zos.closeEntry();
+                    putZipBytes(zos, written, p + "about_phone_origin_os_img.png", pngBytes);
+                    putZipBytes(zos, written, p + "about_phone_origin_os_img.webp", webpBytes);
                 }
             }
         }
@@ -4702,14 +4723,18 @@ public class Main extends ComponentActivity {
     }
 
     private String buildSettingsDeployCommand(String stagedZip, String settingsAction, String marker) {
-        String head = (stagedZip == null)
-                ? "rm -f /data/bbkcore/theme/com.android.settings; "
-                : "rm -f /data/bbkcore/theme/com.android.settings "
+        if (stagedZip == null) {
+            return "rm -f /data/bbkcore/theme/com.android.settings "
+                    + "&& am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
+                    + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + ";";
+        }
+        return "rm -f /data/bbkcore/theme/com.android.settings "
                 + "&& cp '" + stagedZip + "' /data/bbkcore/theme/com.android.settings "
                 + "&& chmod 644 /data/bbkcore/theme/com.android.settings "
-                + "&& rm -f '" + stagedZip + "'; ";
-        return head + "am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
-                + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + ";";
+                + "&& test -s /data/bbkcore/theme/com.android.settings "
+                + "&& { rm -f '" + stagedZip + "'; am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
+                + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + "; } "
+                + "|| echo DEPLOY_FAIL";
     }
 
     private void writeMonetOverlaySetting(int color, boolean reset) {
@@ -4921,23 +4946,119 @@ public class Main extends ComponentActivity {
         }
     }
 
-    /** Resolves the current aapt2 short resource filename of about_phone_origin_os_img (e.g. CJo.webp). */
-    private String resolveAboutImgShortName() {
+    /**
+     * Resolves the real About-card drawable(s) inside the installed Settings APK.
+     * Resource names differ between OriginOS versions (e.g. about_phone_origin_os_img
+     * on older ROMs, about_phone_origin_os_rom16 on OriginOS 6), and aapt2 shortens
+     * file names (CJo.webp, bqd.webp, ...). Each target is {entryName, fullPath, shortName}.
+     */
+    private java.util.List<String[]> resolveAboutImgTargets() {
+        java.util.List<String[]> cached = sAboutImgTargetsCache;
+        if (cached != null && !cached.isEmpty()) return cached;
+        java.util.List<String[]> out = new java.util.ArrayList<>();
         try {
             android.content.res.Resources sRes = getPackageManager()
                     .getResourcesForApplication("com.android.settings");
-            int id = sRes.getIdentifier("about_phone_origin_os_img", "drawable", "com.android.settings");
-            if (id != 0) {
-                TypedValue tv = new TypedValue();
-                sRes.getValue(id, tv, true);
-                if (tv.string != null) {
-                    String s = tv.string.toString();
-                    int slash = s.lastIndexOf('/');
-                    return slash >= 0 ? s.substring(slash + 1) : s;
+            java.util.LinkedHashSet<Integer> ids = new java.util.LinkedHashSet<>();
+            String[] candidates = {
+                    "about_phone_origin_os_rom16",
+                    "about_phone_origin_os_rom17",
+                    "about_phone_origin_os_rom18",
+                    "about_phone_origin_os_img",
+                    "about_phone_origin_os_rom15",
+                    "about_phone_origin_os_rom14",
+                    "about_phone_origin_os_rom13",
+                    "about_phone_origin_os_rom13_0",
+                    "about_phone_origin_os"
+            };
+            for (String n : candidates) {
+                int id = sRes.getIdentifier(n, "drawable", "com.android.settings");
+                if (id != 0) ids.add(id);
+            }
+            if (ids.isEmpty()) {
+                // Unknown future/older name: scan all drawables of Settings for the family.
+                int probe = 0;
+                for (String pn : new String[]{
+                        "about_phone_origin_os_rom16", "about_phone_origin_os_img",
+                        "ic_about_phone", "vivo_about_phone_arrow", "ic_settings"
+                }) {
+                    probe = sRes.getIdentifier(pn, "drawable", "com.android.settings");
+                    if (probe != 0) break;
+                }
+                if (probe != 0) {
+                    int base = probe & 0xFFFF0000;
+                    for (int i = 0; i < 0x10000; i++) {
+                        int id = base | i;
+                        String rn;
+                        try {
+                            rn = sRes.getResourceName(id);
+                        } catch (Throwable t) {
+                            continue;
+                        }
+                        int slash = rn.indexOf('/');
+                        if (slash < 0) continue;
+                        String type = rn.substring(0, slash);
+                        String nm = rn.substring(slash + 1);
+                        if (!type.endsWith("drawable")) continue;
+                        boolean aboutOrigin = nm.startsWith("about_phone_origin_os")
+                                || (nm.contains("about_phone") && nm.contains("origin"));
+                        if (!aboutOrigin) continue;
+                        if (nm.endsWith("_bg")) continue;
+                        ids.add(id);
+                    }
                 }
             }
+            for (int id : ids) {
+                String rn = null;
+                try {
+                    rn = sRes.getResourceName(id);
+                } catch (Throwable ignored) {}
+                String entryName = rn;
+                if (entryName != null) {
+                    int slash = entryName.indexOf('/');
+                    if (slash >= 0) entryName = entryName.substring(slash + 1);
+                }
+                if (entryName != null && entryName.endsWith("_bg")) continue;
+                TypedValue tv = new TypedValue();
+                try {
+                    sRes.getValue(id, tv, true);
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (tv.string == null) continue;
+                String fullPath = tv.string.toString().replace('\\', '/');
+                while (fullPath.startsWith("/")) fullPath = fullPath.substring(1);
+                if (fullPath.isEmpty()) continue;
+                int slash2 = fullPath.lastIndexOf('/');
+                String shortName = slash2 >= 0 ? fullPath.substring(slash2 + 1) : fullPath;
+                if (entryName == null || entryName.isEmpty()) entryName = shortName;
+                boolean dup = false;
+                for (String[] t : out) {
+                    if (t[0].equals(entryName)) { dup = true; break; }
+                }
+                if (!dup) out.add(new String[]{entryName, fullPath, shortName});
+            }
         } catch (Throwable ignored) {}
-        return "CJo.webp";
+        if (out.isEmpty()) {
+            out.add(new String[]{"about_phone_origin_os_img", "res/CJo.webp", "CJo.webp"});
+        }
+        sAboutImgTargetsCache = out;
+        return out;
+    }
+
+    private static void putZipBytes(ZipOutputStream zos, java.util.Set<String> written,
+                                   String entry, byte[] data) throws IOException {
+        if (entry == null || entry.isEmpty() || !written.add(entry)) return;
+        zos.putNextEntry(new ZipEntry(entry));
+        zos.write(data);
+        zos.closeEntry();
+    }
+
+    private static byte[] bytesForImageExt(String name, byte[] png, byte[] webp, byte[] jpg) {
+        String l = name.toLowerCase(java.util.Locale.US);
+        if (l.endsWith(".png")) return png;
+        if (l.endsWith(".jpg") || l.endsWith(".jpeg")) return jpg != null ? jpg : png;
+        return webp;
     }
 
     private static Bitmap centerCropScale(Bitmap src, int dstW, int dstH) {
@@ -5009,7 +5130,17 @@ public class Main extends ComponentActivity {
                     cardBmp.compress(webpFmt, 90, webpOut);
                     writeFileBytes(new File(getFilesDir(), "about_card_staged.webp"), webpOut.toByteArray());
 
-                    final String sn = resolveAboutImgShortName();
+                    ByteArrayOutputStream jpgOut = new ByteArrayOutputStream();
+                    cardBmp.compress(Bitmap.CompressFormat.JPEG, 92, jpgOut);
+                    writeFileBytes(new File(getFilesDir(), "about_card_staged.jpg"), jpgOut.toByteArray());
+
+                    java.util.List<String[]> targets = resolveAboutImgTargets();
+                    StringBuilder names = new StringBuilder();
+                    for (String[] t : targets) {
+                        if (names.length() > 0) names.append(", ");
+                        names.append(t[2]);
+                    }
+                    final String sn = names.length() > 0 ? names.toString() : "CJo.webp";
                     prefs.edit().putString("about_img_short", sn).apply();
                     runOnUiThread(new Runnable() {
                         @Override
@@ -5048,10 +5179,13 @@ public class Main extends ComponentActivity {
         File stWebp = new File(getFilesDir(), "about_card_staged.webp");
         File actPng = new File(getFilesDir(), "about_card_active.png");
         File actWebp = new File(getFilesDir(), "about_card_active.webp");
+        File stJpg = new File(getFilesDir(), "about_card_staged.jpg");
+        File actJpg = new File(getFilesDir(), "about_card_active.jpg");
         if (aboutImgStagedReady && stPng.exists() && stWebp.exists()) {
             try {
                 writeFileBytes(actPng, readFileBytes(stPng));
                 writeFileBytes(actWebp, readFileBytes(stWebp));
+                if (stJpg.exists()) writeFileBytes(actJpg, readFileBytes(stJpg));
                 prefs.edit().putBoolean("about_img_active", true).apply();
             } catch (Throwable t) {
                 setAboutImgStatus("Ошибка сохранения: " + t.getMessage(), Ui.ERROR);
@@ -5066,6 +5200,10 @@ public class Main extends ComponentActivity {
         String stagedZip;
         try {
             stagedZip = stageUnifiedSettingsThemeZip();
+            if (stagedZip == null) {
+                setAboutImgStatus("Не удалось собрать архив с фото", Ui.ERROR);
+                return;
+            }
         } catch (Throwable t) {
             setAboutImgStatus("Ошибка упаковки: " + t.getMessage(), Ui.ERROR);
             return;
@@ -5089,6 +5227,7 @@ public class Main extends ComponentActivity {
         prefs.edit().putBoolean("about_img_active", false).apply();
         new File(getFilesDir(), "about_card_active.png").delete();
         new File(getFilesDir(), "about_card_active.webp").delete();
+        new File(getFilesDir(), "about_card_active.jpg").delete();
         if (!aboutImgStagedReady) {
             if (aboutImgPreview != null) aboutImgPreview.setImageDrawable(null);
             if (stUiState != null) stUiState.setAboutPhoto(null);
@@ -5117,6 +5256,9 @@ public class Main extends ComponentActivity {
         String out = (ok && e != null && e.out != null) ? e.out : "";
         if (!ok) {
             setAboutImgStatus("Нет ответа от uid 1000", Ui.ERROR);
+        } else if (out.contains("DEPLOY_FAIL")) {
+            setAboutImgStatus("Ошибка копирования архива темы в /data/bbkcore/theme/", Ui.ERROR);
+            toast("Ошибка применения");
         } else if (out.contains("ABOUT_IMG_APPLIED")) {
             setAboutImgStatus("Карточка «О телефоне» обновлена!", Ui.ACCENT);
             toast("Фото установлено!");
@@ -5146,6 +5288,9 @@ public class Main extends ComponentActivity {
         String out = (ok && e != null && e.out != null) ? e.out : "";
         if (!ok) {
             stStatus("Нет ответа от uid 1000 — откройте режим игры и повторите", Ui.ERROR);
+        } else if (out.contains("DEPLOY_FAIL")) {
+            stStatus("Ошибка копирования архива темы в /data/bbkcore/theme/", Ui.ERROR);
+            toast("Ошибка применения");
         } else if (out.contains("SETTINGS_APPLIED")) {
             stStatus("Цвета OriginOS применены! Настройки перезапущены.", Ui.ACCENT);
             toast("Настройки перекрашены!");
@@ -6705,7 +6850,7 @@ public class Main extends ComponentActivity {
         }
         String comp = null;
         try { comp = Settings.Secure.getString(cr, "assistant"); } catch (Throwable ignored) {}
-        if (comp == null || comp.isEmpty()) return "Выбран: Google / Gemini";
+        if (comp == null || comp.isEmpty()) return "Выбран: встроенный";
         String pkg = comp.contains("/") ? comp.substring(0, comp.indexOf('/')) : comp;
         try {
             android.content.pm.PackageManager pm = getPackageManager();
@@ -6728,6 +6873,9 @@ public class Main extends ComponentActivity {
             final java.util.List<String> labels = new java.util.ArrayList<>();
             final java.util.List<String> pkgs = new java.util.ArrayList<>();
             final java.util.List<String> targets = new java.util.ArrayList<>();
+            labels.add("Встроенный (сбросить на сток)");
+            pkgs.add("");
+            targets.add("stock");
             labels.add("Circle to Search");
             pkgs.add("com.google.android.googlequicksearchbox");
             targets.add("cts");
@@ -6750,13 +6898,64 @@ public class Main extends ComponentActivity {
                     .setItems(labels.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(android.content.DialogInterface d, int which) {
-                            applySystemAssistant(pkgs.get(which), targets.get(which), labels.get(which));
+                            String tgt = targets.get(which);
+                            if ("stock".equals(tgt)) {
+                                restoreStockAssistant();
+                            } else {
+                                applySystemAssistant(pkgs.get(which), tgt, labels.get(which));
+                            }
                         }
                     })
                     .setNegativeButton("Отмена", null)
                     .show();
         } catch (Throwable t) {
             toast("Ошибка: " + t.getMessage());
+        }
+    }
+
+    private void restoreStockAssistant() {
+        prefs.edit()
+                .remove("nav_assist_label")
+                .putBoolean("nav_assist_on", false)
+                .apply();
+        try {
+            Settings.Global.putInt(cr, "system_navigation_wake_up_switch", 1);
+        } catch (Throwable ignored) {}
+        if (miscUiState != null) {
+            miscUiState.setNavAssistOn(false);
+            miscUiState.setCopilotDisabled(false);
+            miscUiState.setAssistantLabel("Выбран: встроенный");
+            miscUiState.setAssistStatus("Возвращаю встроенного ассистента…");
+        }
+        if (miscAssistTarget != null) miscAssistTarget.setText("Выбран: встроенный");
+        if (miscAssistStatus != null) {
+            miscAssistStatus.setText("Возвращаю встроенного ассистента…");
+            miscAssistStatus.setTextColor(Ui.PROMPT);
+        }
+        String cmd = "rm -f /data/bbkcore/theme/.gct_nav.on /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_nav.target; "
+                + "if [ ! -f /data/bbkcore/theme/.gct_apk.on ]; then "
+                + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
+                + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; fi; "
+                + "cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; "
+                + "settings put global system_navigation_wake_up_switch 1 2>&1; "
+                + "for p in com.vivo.ai.copilot com.vivo.ai.copilot.shortcut.component com.vivo.ai.gptagent com.vivo.agent com.vivo.assistant com.vivo.launchercopilot com.vivo.voicewakeup com.vivo.voicerecognition; do "
+                + "pm enable \"$p\" >/dev/null 2>&1; done; "
+                + "echo STOCK_ASSIST_RESTORED";
+        if (apply(cmd)) {
+            String msg = "Встроенный ассистент возвращён (при необходимости перезагрузите телефон)";
+            if (miscUiState != null) miscUiState.setAssistStatus(msg);
+            if (miscAssistStatus != null) {
+                miscAssistStatus.setText(msg);
+                miscAssistStatus.setTextColor(Ui.ACCENT);
+            }
+            toast("Встроенный ассистент возвращён");
+        } else {
+            String msg = "Не удалось сбросить ассистента (откройте Game Cube)";
+            if (miscUiState != null) miscUiState.setAssistStatus(msg);
+            if (miscAssistStatus != null) {
+                miscAssistStatus.setText(msg);
+                miscAssistStatus.setTextColor(Ui.ERROR);
+            }
         }
     }
 
