@@ -278,4 +278,14 @@
     <string name="apk_installing">正在安装…</string>
     <string name="apk_install_ok">安装成功</string>
     <string name="apk_open_app">打开应用</string>
+    <string name="common_cancel">取消</string>
+    <string name="console_pending_hint">若一直等待，请打开 Game Cube 侧边栏或检查守护进程</string>
+    <string name="misc_keep_alive_hint">保持 GC Tune 自身后台运行并在重启后自动拉起</string>
+    <string name="st_pkg_other">其他…</string>
+    <string name="st_pkg_tint_fmt">将所选强调色应用到 %1$s</string>
+    <string name="st_edit_str_title">修改字符串</string>
+    <string name="st_edit_str_hint">新文本</string>
+    <string name="st_edit_save_only">暂存</string>
+    <string name="st_edit_apply_now">立即应用</string>
+    <string name="st_pick_pkg_title">目标包名</string>
 </resources>

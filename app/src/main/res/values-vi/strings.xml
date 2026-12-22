@@ -278,4 +278,14 @@
     <string name="apk_installing">Đang cài đặt…</string>
     <string name="apk_install_ok">Cài đặt thành công</string>
     <string name="apk_open_app">Mở ứng dụng</string>
+    <string name="common_cancel">Hủy</string>
+    <string name="console_pending_hint">Nếu bị treo, hãy mở bảng Game Cube hoặc kiểm tra daemon</string>
+    <string name="misc_keep_alive_hint">Giữ GC Tune chạy nền và khởi động lại sau khi reboot</string>
+    <string name="st_pkg_other">Khác…</string>
+    <string name="st_pkg_tint_fmt">Áp dụng màu nhấn cho %1$s</string>
+    <string name="st_edit_str_title">Sửa chuỗi</string>
+    <string name="st_edit_str_hint">Văn bản mới</string>
+    <string name="st_edit_save_only">Lưu</string>
+    <string name="st_edit_apply_now">Áp dụng</string>
+    <string name="st_pick_pkg_title">Gói đích</string>
 </resources>

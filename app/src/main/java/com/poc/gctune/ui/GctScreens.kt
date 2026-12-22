@@ -775,7 +775,13 @@ private fun ConsoleTab(
                                     else -> cs.onSurface
                                 },
                             )
-                            if (!item.pending && !item.failed && item.hasExitCode) {
+                            if (item.pending) {
+                                Text(
+                                    text = stringResource(R.string.console_pending_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            } else if (!item.failed && item.hasExitCode) {
                                 Text(
                                     text = "rc ${item.exitCode}",
                                     style = MaterialTheme.typography.labelMedium.copy(
@@ -879,27 +885,11 @@ private fun CustomizeHubTab(callbacks: MainShellCallbacks) {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.modules_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = cs.onPrimaryContainer,
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = cs.primary,
-                            contentColor = cs.onPrimary,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.modules_badge_new),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.modules_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = cs.onPrimaryContainer,
+                    )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = stringResource(R.string.modules_hub_sub),

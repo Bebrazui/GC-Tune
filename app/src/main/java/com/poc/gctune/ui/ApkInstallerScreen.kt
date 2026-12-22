@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.poc.gctune.ApkInstallerBackend
@@ -596,16 +597,40 @@ private fun ApkInstallerDialog(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
-                                Text(
-                                    text = state.statusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = when {
-                                        state.statusError -> cs.onErrorContainer
-                                        state.installSuccess -> cs.onPrimaryContainer
-                                        else -> cs.onSurfaceVariant
-                                    },
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (state.statusError) {
+                                        val hint = when {
+                                            state.statusText.contains("INSTALL_PARSE_FAILED_NO_CERTIFICATES") ||
+                                                state.statusText.contains("SHA-256") ->
+                                                "Файл скопировался не полностью или повреждён. Попробуйте открыть APK ещё раз."
+                                            state.statusText.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") ->
+                                                "Установлена версия с другой подписью. Сначала удалите старое приложение."
+                                            state.statusText.contains("INSTALL_FAILED_VERSION_DOWNGRADE") ->
+                                                "Установлена более новая версия. Включите разрешение отката в настройках установщика."
+                                            state.statusText.contains("INSTALL_FAILED_DEPRECATED_SDK_VERSION") ->
+                                                "Слишком старый targetSdk. Включите обход ограничения в настройках установщика."
+                                            else -> null
+                                        }
+                                        if (hint != null) {
+                                            Text(
+                                                text = hint,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = cs.onErrorContainer,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = state.statusText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = when {
+                                            state.statusError -> cs.onErrorContainer
+                                            state.installSuccess -> cs.onPrimaryContainer
+                                            else -> cs.onSurfaceVariant
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

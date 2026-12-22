@@ -899,7 +899,24 @@ public class Main extends ComponentActivity {
             }
             @Override public void onEditStringRow(String resName, String origValue) {
                 Object ov = customStrPrefs().getAll().get(resName);
-                showEditSettingsStringDialog(resName, origValue, ov instanceof String ? (String) ov : null);
+                if (stUiState != null) {
+                    stUiState.setEditingString(new SettingsStringRowItem(
+                            resName, origValue, ov instanceof String ? (String) ov : null));
+                } else {
+                    showEditSettingsStringDialog(resName, origValue, ov instanceof String ? (String) ov : null);
+                }
+            }
+            @Override public void onSaveStringOverride(String resName, String newValue, boolean applyNow) {
+                String val = newValue != null ? newValue.trim() : "";
+                if (val.isEmpty()) {
+                    customStrPrefs().edit().remove(resName).apply();
+                } else {
+                    customStrPrefs().edit().putString(resName, val).apply();
+                }
+                renderCustomStringsList();
+                if (applyNow && !val.isEmpty()) {
+                    runCustomStringsApply();
+                }
             }
             @Override public void onBulkReplace() { showBulkReplaceDialog(); }
             @Override public void onApplyCustomStrings() { runCustomStringsApply(); }
@@ -914,7 +931,13 @@ public class Main extends ComponentActivity {
                 ensureSettingsStringsIndexed();
                 renderCustomStringsList();
             }
-            @Override public void onPickCustomTargetPkg() { showPickTargetPkgDialog(); }
+            @Override public void onPickCustomTargetPkg() {
+                if (stUiState != null) {
+                    stUiState.setShowPickPkgDialog(true);
+                } else {
+                    showPickTargetPkgDialog();
+                }
+            }
             @Override public void onToggleTargetTint(boolean enabled) {
                 targetOverlayTint = enabled;
                 if (stUiState != null) stUiState.setTargetTint(enabled);

@@ -278,4 +278,14 @@
     <string name="apk_installing">Installing…</string>
     <string name="apk_install_ok">Installed successfully</string>
     <string name="apk_open_app">Open app</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="console_pending_hint">If stuck, open the Game Cube drawer or check that the daemon is running</string>
+    <string name="misc_keep_alive_hint">Keeps GC Tune itself running and restarts it after reboot</string>
+    <string name="st_pkg_other">Other…</string>
+    <string name="st_pkg_tint_fmt">Apply selected accent to %1$s</string>
+    <string name="st_edit_str_title">Edit string</string>
+    <string name="st_edit_str_hint">New text</string>
+    <string name="st_edit_save_only">Save</string>
+    <string name="st_edit_apply_now">Apply</string>
+    <string name="st_pick_pkg_title">Target package</string>
 </resources>

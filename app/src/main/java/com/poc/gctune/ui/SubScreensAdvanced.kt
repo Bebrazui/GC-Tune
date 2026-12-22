@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.toShape
@@ -118,6 +120,10 @@ class SettingsThemeUiState {
     var targetPkg by mutableStateOf("com.android.settings")
     var targetTint by mutableStateOf(false)
 
+    // M3E in-screen dialogs (replaces legacy Android AlertDialogs)
+    var editingString by mutableStateOf<SettingsStringRowItem?>(null)
+    var showPickPkgDialog by mutableStateOf(false)
+
     var presetStatus by mutableStateOf("")
 }
 
@@ -147,6 +153,7 @@ interface SettingsThemeCallbacks {
     fun onSelectTargetPkg(pkg: String)
     fun onPickCustomTargetPkg()
     fun onToggleTargetTint(enabled: Boolean)
+    fun onSaveStringOverride(resName: String, newValue: String, applyNow: Boolean)
 
     fun onExportJson()
     fun onImportJson()
@@ -235,6 +242,91 @@ fun SettingsThemeScreen(
                 }
             }
         }
+    }
+
+    // M3E dialog: edit single string override
+    state.editingString?.let { editing ->
+        var text by remember(editing.resName) { mutableStateOf(editing.overrideValue ?: editing.origValue) }
+        AlertDialog(
+            onDismissRequest = { state.editingString = null },
+            title = { Text(stringResource(R.string.st_edit_str_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = editing.resName,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = cs.onSurfaceVariant,
+                    )
+                    if (editing.origValue.isNotEmpty()) {
+                        Text(
+                            text = editing.origValue,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TonalTextInput(
+                        value = text,
+                        onValueChange = { text = it },
+                        placeholder = stringResource(R.string.st_edit_str_hint),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        state.editingString = null
+                        callbacks.onSaveStringOverride(editing.resName, text, true)
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(R.string.st_edit_apply_now)) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        state.editingString = null
+                        callbacks.onSaveStringOverride(editing.resName, text, false)
+                    }) { Text(stringResource(R.string.st_edit_save_only)) }
+                    TextButton(onClick = { state.editingString = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                }
+            },
+        )
+    }
+
+    // M3E dialog: pick custom package name for universal theme/text editor
+    if (state.showPickPkgDialog) {
+        var pkgInput by remember { mutableStateOf(state.targetPkg) }
+        AlertDialog(
+            onDismissRequest = { state.showPickPkgDialog = false },
+            title = { Text(stringResource(R.string.st_pick_pkg_title)) },
+            text = {
+                TonalTextInput(
+                    value = pkgInput,
+                    onValueChange = { pkgInput = it },
+                    placeholder = "com.android.dialer",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = pkgInput.trim()
+                        if (cleaned.contains(".")) {
+                            state.showPickPkgDialog = false
+                            callbacks.onSelectTargetPkg(cleaned)
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(R.string.st_edit_apply_now)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.showPickPkgDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -681,7 +773,7 @@ private fun SettingsTextsSection(
                         .clickable { callbacks.onPickCustomTargetPkg() },
                 ) {
                     Text(
-                        text = if (isCustom) state.targetPkg else "Другой…",
+                        text = if (isCustom) state.targetPkg else stringResource(R.string.st_pkg_other),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isCustom) cs.onPrimaryContainer else cs.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -694,7 +786,7 @@ private fun SettingsTextsSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Применить выбранный акцент к ${state.targetPkg}",
+                        text = stringResource(R.string.st_pkg_tint_fmt, state.targetPkg),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurface,
                         modifier = Modifier.weight(1f),
@@ -1192,11 +1284,16 @@ fun MiscScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = cs.onSurface,
                         )
+                        Text(
+                            text = stringResource(R.string.misc_keep_alive_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
                         if (state.keepStatus.isNotEmpty()) {
                             Text(
                                 text = state.keepStatus,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
+                                color = cs.primary,
                             )
                         }
                     }

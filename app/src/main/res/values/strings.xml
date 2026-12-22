@@ -66,7 +66,7 @@
     <string name="custom_title">Кастомизация</string>
     <string name="custom_theme_title">Тема</string>
     <string name="custom_theme_sub">Установка и патчинг .itz</string>
-    <string name="custom_settings_title">Системные настройки</string>
+    <string name="custom_settings_title">Темы и тексты системы</string>
     <string name="custom_settings_sub">Цвета, фото и тексты «О телефоне»</string>
     <string name="custom_icons_title">Иконки</string>
     <string name="custom_icons_sub">Перекраска и наборы иконок</string>
@@ -154,7 +154,7 @@
     <string name="icons_note">Поддерживаются пакеты иконок ADW и Nova.</string>
 
     <!-- Settings Theme Screen -->
-    <string name="st_title">Системные настройки</string>
+    <string name="st_title">Темы и тексты системы</string>
     <string name="st_tab_colors">Цвета</string>
     <string name="st_tab_about">О телефоне</string>
     <string name="st_tab_texts">Тексты</string>
@@ -278,4 +278,14 @@
     <string name="apk_installing">Установка…</string>
     <string name="apk_install_ok">Установлено успешно</string>
     <string name="apk_open_app">Открыть приложение</string>
+    <string name="common_cancel">Отмена</string>
+    <string name="console_pending_hint">Если команда висит — откройте шторку Game Cube или проверьте демон</string>
+    <string name="misc_keep_alive_hint">Удерживает сам GC Tune в памяти и перезапускает его после ребута</string>
+    <string name="st_pkg_other">Другой…</string>
+    <string name="st_pkg_tint_fmt">Применить выбранный акцент к %1$s</string>
+    <string name="st_edit_str_title">Замена строки</string>
+    <string name="st_edit_str_hint">Новый текст</string>
+    <string name="st_edit_save_only">В список</string>
+    <string name="st_edit_apply_now">Применить</string>
+    <string name="st_pick_pkg_title">Пакет для темы и текста</string>
 </resources>
