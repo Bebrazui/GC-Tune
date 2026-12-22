@@ -289,4 +289,13 @@
     <string name="st_edit_apply_now">立即应用</string>
     <string name="st_pick_pkg_title">目标包名</string>
     <string name="st_photo_compat_note">替换图片并非在所有固件上都有效（部分国际版和 Android 17 系统会忽略主题包中的图片覆盖）。</string>
+    <string name="misc_flags_section">隐藏系统开关</string>
+    <string name="misc_flag_freeform_radius">浮窗圆角半径</string>
+    <string name="misc_flag_icon_blacklist">隐藏状态栏图标</string>
+    <string name="misc_flag_fs_aod">全屏息屏显示</string>
+    <string name="misc_flag_fs_aod_bat">全屏息屏显示电量</string>
+    <string name="misc_flag_aod_click">息屏显示点击交互</string>
+    <string name="misc_flag_multiwin">强制所有应用分屏/小窗</string>
+    <string name="misc_flag_widget_blur">桌面组件模糊</string>
+    <string name="misc_flag_folder_blur">桌面文件夹模糊样式</string>
 </resources>

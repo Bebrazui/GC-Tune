@@ -289,4 +289,13 @@
     <string name="st_edit_apply_now">Áp dụng</string>
     <string name="st_pick_pkg_title">Gói đích</string>
     <string name="st_photo_compat_note">Thay ảnh không hoạt động trên mọi bản ROM (một số bản Global và Android 17 bỏ qua ghi đè ảnh trong gói chủ đề).</string>
+    <string name="misc_flags_section">Cờ ẩn hệ thống</string>
+    <string name="misc_flag_freeform_radius">Bo góc cửa sổ nổi</string>
+    <string name="misc_flag_icon_blacklist">Ẩn biểu tượng thanh trạng thái</string>
+    <string name="misc_flag_fs_aod">AOD toàn màn hình</string>
+    <string name="misc_flag_fs_aod_bat">Pin trên AOD toàn màn hình</string>
+    <string name="misc_flag_aod_click">Chạm tương tác trên AOD</string>
+    <string name="misc_flag_multiwin">Ép đa cửa sổ mọi ứng dụng</string>
+    <string name="misc_flag_widget_blur">Làm mờ tiện ích màn hình chính</string>
+    <string name="misc_flag_folder_blur">Kiểu làm mờ thư mục</string>
 </resources>

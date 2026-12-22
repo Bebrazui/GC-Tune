@@ -1065,8 +1065,40 @@ public class Main extends ComponentActivity {
                 miscUiState.setHeadsUpSec(5);
                 runSystemTweaksApply();
             }
+            @Override public void onSetIntFlag(String scope, String key, int value) {
+                writeSystemFlag(scope, key, String.valueOf(value), true);
+            }
+            @Override public void onSetStringFlag(String scope, String key, String value) {
+                writeSystemFlag(scope, key, value, false);
+            }
         });
         updateMiscStatus();
+    }
+
+    private void writeSystemFlag(String scope, String key, String value, boolean isInt) {
+        boolean ok = false;
+        try {
+            if ("global".equals(scope)) {
+                if (isInt) Settings.Global.putInt(cr, key, Integer.parseInt(value));
+                else Settings.Global.putString(cr, key, value);
+            } else if ("secure".equals(scope)) {
+                if (isInt) Settings.Secure.putInt(cr, key, Integer.parseInt(value));
+                else Settings.Secure.putString(cr, key, value);
+            } else {
+                if (isInt) Settings.System.putInt(cr, key, Integer.parseInt(value));
+                else Settings.System.putString(cr, key, value);
+            }
+            ok = true;
+        } catch (Throwable ignored) {}
+        if (!ok) {
+            String q = value.replace("'", "'\\''");
+            ok = apply("settings put " + scope + " " + key + " '" + q + "'");
+        }
+        if (miscUiState != null) {
+            miscUiState.setFlagsStatus(ok
+                    ? (key + " = " + (value.isEmpty() ? "(пусто)" : value))
+                    : ("Не удалось записать " + key));
+        }
     }
 
     private void mountComposeModules() {
@@ -7725,6 +7757,17 @@ public class Main extends ComponentActivity {
             miscUiState.setA11yStatus(a11yTxt);
             miscUiState.setAssistantLabel(currentAssistantLabel());
             miscUiState.setAssistantOptions(buildAssistantOptions());
+            try { miscUiState.setFreeformRadius(Settings.Global.getInt(cr, "freeform_corner_radius", 84)); } catch (Throwable ignored) {}
+            try {
+                String bl = Settings.Secure.getString(cr, "icon_blacklist");
+                miscUiState.setIconBlacklist(bl != null ? bl : "");
+            } catch (Throwable ignored) {}
+            try { miscUiState.setFullScreenAod(Settings.Secure.getInt(cr, "full_screen_aod_enabled", 0) == 1); } catch (Throwable ignored) {}
+            try { miscUiState.setFullScreenAodBattery(Settings.Secure.getInt(cr, "full_screen_aod_battery", 0) == 1); } catch (Throwable ignored) {}
+            try { miscUiState.setAodClickSupport(Settings.System.getInt(cr, "aod_click_support_switch", 0) == 1); } catch (Throwable ignored) {}
+            try { miscUiState.setForceMultiWindow(Settings.Global.getInt(cr, "enable_non_resizable_multi_window", 0) == 1); } catch (Throwable ignored) {}
+            try { miscUiState.setWidgetBlur(Settings.Secure.getInt(cr, "launcher_widget_support_blur", 0) == 1); } catch (Throwable ignored) {}
+            try { miscUiState.setFolderBlurStyle(Settings.Secure.getInt(cr, "launcher_folder_blur_style", 3)); } catch (Throwable ignored) {}
         }
         if (miscHardenTarget != null) {
             miscHardenTarget.setText("Цель: " + hardenLbl);

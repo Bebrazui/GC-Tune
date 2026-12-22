@@ -1188,6 +1188,17 @@ class MiscUiState {
     var noUnplugWake by mutableStateOf(false)
     var headsUpSec by mutableIntStateOf(5)
     var tweaksStatus by mutableStateOf("")
+
+    // Live system flags
+    var freeformRadius by mutableIntStateOf(84)
+    var iconBlacklist by mutableStateOf("")
+    var fullScreenAod by mutableStateOf(false)
+    var fullScreenAodBattery by mutableStateOf(false)
+    var aodClickSupport by mutableStateOf(false)
+    var forceMultiWindow by mutableStateOf(false)
+    var widgetBlur by mutableStateOf(false)
+    var folderBlurStyle by mutableIntStateOf(3)
+    var flagsStatus by mutableStateOf("")
 }
 
 interface MiscCallbacks {
@@ -1213,6 +1224,9 @@ interface MiscCallbacks {
     fun onChangeHeadsUpSec(sec: Int)
     fun onApplyTweaks()
     fun onResetTweaks()
+
+    fun onSetIntFlag(scope: String, key: String, value: Int)
+    fun onSetStringFlag(scope: String, key: String, value: String)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1585,6 +1599,186 @@ fun MiscScreen(
                 if (state.tweaksStatus.isNotEmpty()) {
                     Text(
                         text = state.tweaksStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // Hidden system flags card (written directly via ContentResolver)
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = cs.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.misc_flags_section),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                )
+                ExpressiveSliderRow(
+                    label = stringResource(R.string.misc_flag_freeform_radius),
+                    valueText = "${state.freeformRadius} px",
+                    value = state.freeformRadius.toFloat(),
+                    range = 0f..160f,
+                    onValueChange = {
+                        val v = it.roundToInt()
+                        state.freeformRadius = v
+                        callbacks.onSetIntFlag("global", "freeform_corner_radius", v)
+                    },
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.misc_flag_icon_blacklist),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurface,
+                    )
+                    val curSet = remember(state.iconBlacklist) {
+                        state.iconBlacklist.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    }
+                    val chips = listOf(
+                        "headset", "vpn", "wifi", "bluetooth", "alarm_clock",
+                        "nfc", "volume", "zen", "cast", "rotate", "data_saver", "hotspot",
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    ) {
+                        chips.forEach { key ->
+                            val hidden = curSet.contains(key)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (hidden) cs.primaryContainer else cs.surfaceContainerLow,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val next = if (hidden) curSet - key else curSet + key
+                                        val joined = next.joinToString(",")
+                                        state.iconBlacklist = joined
+                                        callbacks.onSetStringFlag("secure", "icon_blacklist", joined)
+                                    },
+                            ) {
+                                Text(
+                                    text = key,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (hidden) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.misc_flag_fs_aod),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.fullScreenAod,
+                        onCheckedChange = {
+                            state.fullScreenAod = it
+                            callbacks.onSetIntFlag("secure", "full_screen_aod_enabled", if (it) 1 else 0)
+                        },
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.misc_flag_fs_aod_bat),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.fullScreenAodBattery,
+                        onCheckedChange = {
+                            state.fullScreenAodBattery = it
+                            callbacks.onSetIntFlag("secure", "full_screen_aod_battery", if (it) 1 else 0)
+                        },
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.misc_flag_aod_click),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.aodClickSupport,
+                        onCheckedChange = {
+                            state.aodClickSupport = it
+                            callbacks.onSetIntFlag("system", "aod_click_support_switch", if (it) 1 else 0)
+                        },
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.misc_flag_multiwin),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.forceMultiWindow,
+                        onCheckedChange = {
+                            state.forceMultiWindow = it
+                            callbacks.onSetIntFlag("global", "enable_non_resizable_multi_window", if (it) 1 else 0)
+                        },
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.misc_flag_widget_blur),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = state.widgetBlur,
+                        onCheckedChange = {
+                            state.widgetBlur = it
+                            callbacks.onSetIntFlag("secure", "launcher_widget_support_blur", if (it) 1 else 0)
+                        },
+                    )
+                }
+                ExpressiveSliderRow(
+                    label = stringResource(R.string.misc_flag_folder_blur),
+                    valueText = "${state.folderBlurStyle}",
+                    value = state.folderBlurStyle.toFloat(),
+                    range = 0f..4f,
+                    onValueChange = {
+                        val v = it.roundToInt()
+                        state.folderBlurStyle = v
+                        callbacks.onSetIntFlag("secure", "launcher_folder_blur_style", v)
+                    },
+                )
+                if (state.flagsStatus.isNotEmpty()) {
+                    Text(
+                        text = state.flagsStatus,
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )

@@ -289,4 +289,13 @@
     <string name="st_edit_apply_now">Применить</string>
     <string name="st_pick_pkg_title">Пакет для темы и текста</string>
     <string name="st_photo_compat_note">Замена изображения работает не на всех прошивках (на части глобальных версий и Android 17 система игнорирует подмену картинки в архиве темы).</string>
+    <string name="misc_flags_section">Скрытые флаги</string>
+    <string name="misc_flag_freeform_radius">Радиус углов плавающих окон</string>
+    <string name="misc_flag_icon_blacklist">Скрытые иконки статус-бара</string>
+    <string name="misc_flag_fs_aod">Полноэкранный AOD</string>
+    <string name="misc_flag_fs_aod_bat">Батарея на полноэкранном AOD</string>
+    <string name="misc_flag_aod_click">Нажатия по экрану AOD</string>
+    <string name="misc_flag_multiwin">Любые приложения в окне</string>
+    <string name="misc_flag_widget_blur">Блюр виджетов рабочего стола</string>
+    <string name="misc_flag_folder_blur">Стиль блюра папок</string>
 </resources>
