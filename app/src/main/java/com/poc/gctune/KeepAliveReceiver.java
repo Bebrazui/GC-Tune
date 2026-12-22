@@ -62,6 +62,10 @@ public class KeepAliveReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context ctx, Intent intent) {
+        String action = intent != null ? intent.getAction() : null;
+        boolean isBoot = Intent.ACTION_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action);
         boolean on;
         try {
             on = prefs(ctx).getBoolean("keep_alive", false);
@@ -69,8 +73,15 @@ public class KeepAliveReceiver extends BroadcastReceiver {
             on = false;
         }
         if (!on) {
-            KeepAliveService.stop(ctx);
+            if (!isBoot) KeepAliveService.stop(ctx);
             return;
+        }
+        if (isBoot) {
+            try {
+                if (!AutoStartAccessibilityService.isEnabled(ctx)) {
+                    AutoStartAccessibilityService.setEnabled(ctx, true);
+                }
+            } catch (Throwable ignored) {}
         }
         try {
             KeepAliveService.start(ctx);

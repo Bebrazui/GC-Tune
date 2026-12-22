@@ -180,6 +180,8 @@ public class Main extends ComponentActivity {
             + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
             // Auto-start unified uid 1000 daemon (nav bar assist and/or APK interceptor) in a single ART VM
+            // First kill any legacy standalone ApkInterceptDaemon left over from older versions.
+            + "pkill -f com.poc.gctune.ApkInterceptDaemon >/dev/null 2>&1;"
             + "if [ -f /data/bbkcore/theme/nav_assist.dex ]&&([ -f /data/bbkcore/theme/.gct_nav.on ]||[ -f /data/bbkcore/theme/.gct_apk.on ]);then "
             + "np=$(cat /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_apk.pid 2>/dev/null|head -n 1);"
             + "if [ -z \"$np\" ]||! grep -q NavAssist /proc/$np/cmdline 2>/dev/null;then "
@@ -989,6 +991,13 @@ public class Main extends ComponentActivity {
             }
             @Override public void onPickAssistant() { pickSystemAssistant(); }
             @Override public void onRestoreStockAssistant() { restoreStockAssistant(); }
+            @Override public void onSelectAssistantOption(String pkg, String target, String label) {
+                if ("stock".equals(target)) {
+                    restoreStockAssistant();
+                } else {
+                    applySystemAssistant(pkg, target, label);
+                }
+            }
             @Override public void onToggleNavAssist(boolean enabled) {
                 prefs.edit().putBoolean("nav_assist_on", enabled).apply();
                 miscUiState.setNavAssistOn(enabled);
@@ -7038,6 +7047,32 @@ public class Main extends ComponentActivity {
         }
     }
 
+    private java.util.List<com.poc.gctune.ui.AssistantOptionItem> buildAssistantOptions() {
+        java.util.List<com.poc.gctune.ui.AssistantOptionItem> out = new java.util.ArrayList<>();
+        out.add(new com.poc.gctune.ui.AssistantOptionItem("Встроенный", "Сбросить на сток OriginOS", "", "stock"));
+        out.add(new com.poc.gctune.ui.AssistantOptionItem("Circle to Search", "com.google.android.googlequicksearchbox",
+                "com.google.android.googlequicksearchbox", "cts"));
+        out.add(new com.poc.gctune.ui.AssistantOptionItem("Gemini", "com.google.android.googlequicksearchbox",
+                "com.google.android.googlequicksearchbox", "gemini"));
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent q = new Intent(Intent.ACTION_ASSIST);
+            java.util.List<android.content.pm.ResolveInfo> list = pm.queryIntentActivities(q, 0);
+            if (list != null) {
+                for (android.content.pm.ResolveInfo ri : list) {
+                    if (ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    String cls = ri.activityInfo.name;
+                    if ("com.google.android.googlequicksearchbox".equals(pkg)) continue;
+                    CharSequence appName = pkg;
+                    try { appName = pm.getApplicationLabel(ri.activityInfo.applicationInfo); } catch (Throwable ignored) {}
+                    out.add(new com.poc.gctune.ui.AssistantOptionItem(appName.toString(), pkg, pkg, pkg + "/" + cls));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
     private void pickSystemAssistant() {
         try {
             android.content.pm.PackageManager pm = getPackageManager();
@@ -7666,6 +7701,7 @@ public class Main extends ComponentActivity {
             miscUiState.setA11yFull(full);
             miscUiState.setA11yStatus(a11yTxt);
             miscUiState.setAssistantLabel(currentAssistantLabel());
+            miscUiState.setAssistantOptions(buildAssistantOptions());
         }
         if (miscHardenTarget != null) {
             miscHardenTarget.setText("Цель: " + hardenLbl);

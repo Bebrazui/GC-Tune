@@ -15,6 +15,7 @@
          pending + a partial wake lock so retries survive doze. Nothing else. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- lets the honest "command pending" notification be visible on 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- loopback socket wake trigger to local uid1000 daemon (127.0.0.1:19998) -->
@@ -93,8 +94,14 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/autostart_a11y" />
         </service>
-        <!-- self-rescheduling watchdog alarm for the keep-alive chain -->
-        <receiver android:name=".KeepAliveReceiver" android:exported="false" />
+        <!-- self-rescheduling watchdog alarm + reboot/update auto-start for the keep-alive chain -->
+        <receiver android:name=".KeepAliveReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- ADB bridge: exported on purpose, but BridgeProvider.call() rejects
              every uid except 2000 (adb shell) and 0 (root) per transaction -->
         <provider

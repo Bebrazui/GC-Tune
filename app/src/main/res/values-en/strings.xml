@@ -215,7 +215,9 @@
     <string name="misc_pick_assist">Choose assistant</string>
     <string name="misc_restore_assist">Stock</string>
     <string name="misc_nav_assist">Hold nav bar to launch assistant</string>
+    <string name="misc_nav_assist_hint">Intercepts long-press on the gesture bar and launches the selection above</string>
     <string name="misc_copilot_off">Disable BlueLM Copilot on nav bar</string>
+    <string name="misc_copilot_off_hint">Turns off the system BlueLM trigger. Pick Stock above for a full restore</string>
     <string name="misc_tweaks_section">System tweaks</string>
     <string name="misc_safe_vol_title">Disable headphone volume warning</string>
     <string name="misc_safe_vol_sub">Turns off safe media volume popup</string>

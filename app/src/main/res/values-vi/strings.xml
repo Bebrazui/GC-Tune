@@ -215,7 +215,9 @@
     <string name="misc_pick_assist">Chọn trợ lý</string>
     <string name="misc_restore_assist">Mặc định</string>
     <string name="misc_nav_assist">Giữ thanh điều hướng để mở trợ lý</string>
+    <string name="misc_nav_assist_hint">Chặn nhấn giữ thanh cử chỉ và mở trợ lý đã chọn ở trên</string>
     <string name="misc_copilot_off">Tắt BlueLM Copilot trên thanh điều hướng</string>
+    <string name="misc_copilot_off_hint">Tắt gọi BlueLM hệ thống. Chọn Mặc định ở trên để khôi phục đầy đủ</string>
     <string name="misc_tweaks_section">Tinh chỉnh hệ thống</string>
     <string name="misc_safe_vol_title">Tắt cảnh báo âm lượng tai nghe</string>
     <string name="misc_safe_vol_sub">Bỏ giới hạn âm lượng an toàn</string>

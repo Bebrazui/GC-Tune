@@ -29,14 +29,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,7 +47,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -1036,6 +1038,13 @@ private fun LabeledInput(
 }
 
 // ------------------------------------------------------------------ Misc UI
+data class AssistantOptionItem(
+    val label: String,
+    val subtitle: String,
+    val pkg: String,
+    val target: String,
+)
+
 class MiscUiState {
     var hardenTargetLabel by mutableStateOf("GC Tune")
     var hardenProtected by mutableStateOf(true)
@@ -1051,6 +1060,7 @@ class MiscUiState {
     var a11yStatus by mutableStateOf("")
 
     var assistantLabel by mutableStateOf("")
+    var assistantOptions by mutableStateOf<List<AssistantOptionItem>>(emptyList())
     var navAssistOn by mutableStateOf(false)
     var copilotDisabled by mutableStateOf(false)
     var assistStatus by mutableStateOf("")
@@ -1075,6 +1085,7 @@ interface MiscCallbacks {
 
     fun onPickAssistant()
     fun onRestoreStockAssistant()
+    fun onSelectAssistantOption(pkg: String, target: String, label: String)
     fun onToggleNavAssist(enabled: Boolean)
     fun onToggleCopilotOff(enabled: Boolean)
 
@@ -1212,41 +1223,117 @@ fun MiscScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = cs.onSurface,
                 )
-                if (state.assistantLabel.isNotEmpty()) {
-                    Text(
-                        text = state.assistantLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.primary,
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                var assistExpanded by remember { mutableStateOf(false) }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerLowest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { assistExpanded = !assistExpanded },
                 ) {
-                    FilledTonalButton(
-                        onClick = { callbacks.onPickAssistant() },
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.weight(1f),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        Text(stringResource(R.string.misc_pick_assist))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.misc_pick_assist),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSurfaceVariant,
+                            )
+                            Text(
+                                text = state.assistantLabel.removePrefix("Выбран: ").ifEmpty {
+                                    stringResource(R.string.misc_restore_assist)
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (assistExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                        )
                     }
-                    OutlinedButton(
-                        onClick = { callbacks.onRestoreStockAssistant() },
-                        shapes = ButtonDefaults.shapes(),
+                }
+                AnimatedVisibility(visible = assistExpanded) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(R.string.misc_restore_assist))
+                        val opts = state.assistantOptions
+                        opts.forEachIndexed { idx, opt ->
+                            val shape = segmentedCardShape(idx, opts.size)
+                            val curLabel = state.assistantLabel.removePrefix("Выбран: ")
+                            val selected = curLabel == opt.label
+                                || (opt.target == "stock" && curLabel.equals("встроенный", ignoreCase = true))
+                            Surface(
+                                shape = shape,
+                                color = if (selected) cs.primaryContainer else cs.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .clickable {
+                                        assistExpanded = false
+                                        callbacks.onSelectAssistantOption(opt.pkg, opt.target, opt.label)
+                                    },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = opt.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (opt.subtitle.isNotEmpty()) {
+                                            Text(
+                                                text = opt.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (selected) cs.onPrimaryContainer.copy(alpha = 0.78f) else cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = cs.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.misc_nav_assist),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.misc_nav_assist),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.misc_nav_assist_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
                     Switch(
                         checked = state.navAssistOn,
                         onCheckedChange = { callbacks.onToggleNavAssist(it) },
@@ -1256,12 +1343,18 @@ fun MiscScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.misc_copilot_off),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.misc_copilot_off),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.misc_copilot_off_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
                     Switch(
                         checked = state.copilotDisabled,
                         onCheckedChange = { callbacks.onToggleCopilotOff(it) },

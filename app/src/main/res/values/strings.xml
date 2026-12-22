@@ -215,7 +215,9 @@
     <string name="misc_pick_assist">Выбрать ассистента</string>
     <string name="misc_restore_assist">Сток</string>
     <string name="misc_nav_assist">Зажатие полоски запускает ассистента</string>
+    <string name="misc_nav_assist_hint">Перехватывает долгое нажатие на полоску жестов и открывает выбранного выше</string>
     <string name="misc_copilot_off">Отключить BlueLM Copilot на полоске</string>
+    <string name="misc_copilot_off_hint">Убирает системный вызов BlueLM. Для полного возврата выберите «Встроенный» выше</string>
     <string name="misc_tweaks_section">Системные твики</string>
     <string name="misc_safe_vol_title">Убрать лимит громкости в наушниках</string>
     <string name="misc_safe_vol_sub">Отключает предупреждение безопасной громкости</string>

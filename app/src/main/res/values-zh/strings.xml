@@ -215,7 +215,9 @@
     <string name="misc_pick_assist">选择助手</string>
     <string name="misc_restore_assist">恢复默认</string>
     <string name="misc_nav_assist">长按底部导航条启动助手</string>
+    <string name="misc_nav_assist_hint">拦截手势条长按并启动上方所选助手</string>
     <string name="misc_copilot_off">关闭导航条上的蓝心小V</string>
+    <string name="misc_copilot_off_hint">关闭系统蓝心小V触发。如需完全恢复请在上方选择默认</string>
     <string name="misc_tweaks_section">系统微调</string>
     <string name="misc_safe_vol_title">关闭耳机高音量提示</string>
     <string name="misc_safe_vol_sub">禁用安全音量弹窗限制</string>
