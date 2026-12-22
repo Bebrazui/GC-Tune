@@ -298,4 +298,6 @@
     <string name="misc_flag_multiwin">Ép đa cửa sổ mọi ứng dụng</string>
     <string name="misc_flag_widget_blur">Làm mờ tiện ích màn hình chính</string>
     <string name="misc_flag_folder_blur">Kiểu làm mờ thư mục</string>
+    <string name="misc_restart_launcher">Khởi động lại launcher</string>
+    <string name="misc_restart_sysui">Khởi động lại SystemUI</string>
 </resources>

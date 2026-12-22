@@ -1071,6 +1071,18 @@ public class Main extends ComponentActivity {
             @Override public void onSetStringFlag(String scope, String key, String value) {
                 writeSystemFlag(scope, key, value, false);
             }
+            @Override public void onRestartLauncher() {
+                boolean ok = apply("am force-stop com.bbk.launcher2 >/dev/null 2>&1; echo LAUNCHER_RESTARTED");
+                if (miscUiState != null) {
+                    miscUiState.setFlagsStatus(ok ? "Лаунчер перезапущен" : "Нет ответа от uid 1000");
+                }
+            }
+            @Override public void onRestartSystemUi() {
+                boolean ok = apply("am crash com.android.systemui >/dev/null 2>&1; echo SYSUI_RESTARTED");
+                if (miscUiState != null) {
+                    miscUiState.setFlagsStatus(ok ? "SystemUI перезапущен" : "Нет ответа от uid 1000");
+                }
+            }
         });
         updateMiscStatus();
     }

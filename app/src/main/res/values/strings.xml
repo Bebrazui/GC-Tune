@@ -298,4 +298,6 @@
     <string name="misc_flag_multiwin">Любые приложения в окне</string>
     <string name="misc_flag_widget_blur">Блюр виджетов рабочего стола</string>
     <string name="misc_flag_folder_blur">Стиль блюра папок</string>
+    <string name="misc_restart_launcher">Рестарт лаунчера</string>
+    <string name="misc_restart_sysui">Рестарт SystemUI</string>
 </resources>

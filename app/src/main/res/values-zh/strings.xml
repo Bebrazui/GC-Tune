@@ -298,4 +298,6 @@
     <string name="misc_flag_multiwin">强制所有应用分屏/小窗</string>
     <string name="misc_flag_widget_blur">桌面组件模糊</string>
     <string name="misc_flag_folder_blur">桌面文件夹模糊样式</string>
+    <string name="misc_restart_launcher">重启桌面</string>
+    <string name="misc_restart_sysui">重启 SystemUI</string>
 </resources>

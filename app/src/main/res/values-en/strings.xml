@@ -298,4 +298,6 @@
     <string name="misc_flag_multiwin">Force resizable multi-window</string>
     <string name="misc_flag_widget_blur">Launcher widget blur</string>
     <string name="misc_flag_folder_blur">Launcher folder blur style</string>
+    <string name="misc_restart_launcher">Restart launcher</string>
+    <string name="misc_restart_sysui">Restart SystemUI</string>
 </resources>

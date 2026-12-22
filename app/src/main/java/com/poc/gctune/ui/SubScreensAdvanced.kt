@@ -1227,6 +1227,8 @@ interface MiscCallbacks {
 
     fun onSetIntFlag(scope: String, key: String, value: Int)
     fun onSetStringFlag(scope: String, key: String, value: String)
+    fun onRestartLauncher()
+    fun onRestartSystemUi()
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1776,6 +1778,25 @@ fun MiscScreen(
                         callbacks.onSetIntFlag("secure", "launcher_folder_blur_style", v)
                     },
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    FilledTonalButton(
+                        onClick = { callbacks.onRestartLauncher() },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.misc_restart_launcher), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    FilledTonalButton(
+                        onClick = { callbacks.onRestartSystemUi() },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.misc_restart_sysui), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 if (state.flagsStatus.isNotEmpty()) {
                     Text(
                         text = state.flagsStatus,
