@@ -643,6 +643,66 @@ public class NavAssistDaemon {
         } catch (Throwable ignored) {}
     }
 
+    private static String resolveContentFilePath(Uri data) {
+        java.lang.Process p = null;
+        try {
+            String cmd = "content query --user 0 --uri " + singleQuote(data.toString())
+                    + " --projection _data 2>/dev/null";
+            p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+            byte[] buf = new byte[1024];
+            int n = p.getInputStream().read(buf);
+            p.waitFor(3, TimeUnit.SECONDS);
+            if (n > 0) {
+                String out = new String(buf, 0, n, "UTF-8");
+                int idx = out.indexOf("_data=");
+                if (idx >= 0) {
+                    String path = out.substring(idx + 6).trim();
+                    int nl = path.indexOf('\n');
+                    if (nl >= 0) path = path.substring(0, nl).trim();
+                    int cr = path.indexOf('\r');
+                    if (cr >= 0) path = path.substring(0, cr).trim();
+                    if (path.startsWith("/") && new File(path).isFile()) {
+                        return path;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            log("RESOLVE_PATH_ERR " + t);
+        } finally {
+            closeProc(p);
+        }
+        return null;
+    }
+
+    private static boolean copyJavaFile(String srcPath, String tmpPath, String dstPath) {
+        try {
+            try (FileInputStream fis = new FileInputStream(srcPath);
+                 FileOutputStream fos = new FileOutputStream(tmpPath)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
+                fos.flush();
+            }
+            File tf = new File(tmpPath);
+            File df = new File(dstPath);
+            if (!tf.isFile() || tf.length() <= 100 || !tf.renameTo(df)) {
+                //noinspection ResultOfMethodCallIgnored
+                tf.delete();
+                return false;
+            }
+            //noinspection ResultOfMethodCallIgnored
+            df.setReadable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            df.setWritable(true, false);
+            return true;
+        } catch (Throwable t) {
+            log("COPY_FILE_ERR " + t);
+            //noinspection ResultOfMethodCallIgnored
+            new File(tmpPath).delete();
+            return false;
+        }
+    }
+
     private static String stageIncomingUri(Uri data, String ext) {
         try {
             File dir = new File(INBOX_DIR);
@@ -662,26 +722,20 @@ public class NavAssistDaemon {
             String tmp = dst + ".part";
             String scheme = data.getScheme();
             if ("file".equals(scheme) && data.getPath() != null) {
-                try (FileInputStream fis = new FileInputStream(data.getPath());
-                     FileOutputStream fos = new FileOutputStream(tmp)) {
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
-                    fos.flush();
+                if (copyJavaFile(data.getPath(), tmp, dst)) {
+                    cleanupOldIncoming(dir, finalName);
+                    return dst;
                 }
-                File tf = new File(tmp);
-                File df = new File(dst);
-                if (!tf.isFile() || tf.length() <= 100 || !tf.renameTo(df)) {
-                    //noinspection ResultOfMethodCallIgnored
-                    tf.delete();
-                    return null;
+                return null;
+            }
+            // Fast path: resolve real filesystem path from MediaStore/content URI and copy directly
+            String resolved = resolveContentFilePath(data);
+            if (resolved != null) {
+                if (copyJavaFile(resolved, tmp, dst)) {
+                    cleanupOldIncoming(dir, finalName);
+                    log("STAGE_RESOLVED " + resolved);
+                    return dst;
                 }
-                //noinspection ResultOfMethodCallIgnored
-                df.setReadable(true, false);
-                //noinspection ResultOfMethodCallIgnored
-                df.setWritable(true, false);
-                cleanupOldIncoming(dir, finalName);
-                return dst;
             }
             String qTmp = singleQuote(tmp);
             String qDst = singleQuote(dst);
@@ -689,7 +743,7 @@ public class NavAssistDaemon {
             String copyCmd = "mkdir -p " + qDir
                     + " && chmod 777 " + qDir
                     + " && rm -f " + qTmp
-                    + " && content read --uri " + singleQuote(data.toString())
+                    + " && content read --user 0 --uri " + singleQuote(data.toString())
                     + " > " + qTmp
                     + " && test -s " + qTmp
                     + " && mv -f " + qTmp + " " + qDst
@@ -698,6 +752,7 @@ public class NavAssistDaemon {
             int rc = p.waitFor();
             closeProc(p);
             if (rc != 0) {
+                log("STAGE_READ_FAIL rc=" + rc + " uri=" + data);
                 //noinspection ResultOfMethodCallIgnored
                 new File(tmp).delete();
                 return null;
@@ -707,7 +762,9 @@ public class NavAssistDaemon {
                 cleanupOldIncoming(dir, finalName);
                 return dst;
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            log("STAGE_ERR " + t);
+        }
         return null;
     }
 
