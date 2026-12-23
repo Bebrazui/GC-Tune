@@ -28,9 +28,16 @@
     <string name="compat_title_checking">Проверка канала…</string>
     <string name="compat_sub_checking">Откройте шторку Game Cube и панель FPS</string>
     <string name="compat_title_unsupported">Устройство не поддерживается</string>
+    <string name="compat_title_verified_idle">Совместимость подтверждена</string>
+    <string name="compat_sub_verified_idle">Канал uid 1000 сейчас спит — откройте шторку при запуске задачи</string>
+    <string name="compat_title_no_response">Шторка не ответила</string>
+    <string name="compat_sub_no_response">Откройте шторку Game Cube, панель FPS и повторите. На новых патчах канал может быть закрыт.</string>
+    <string name="compat_sub_no_response_verified">Ранее канал работал. Откройте шторку Game Cube, панель FPS и повторите.</string>
+    <string name="compat_sub_wrong_uid">Ответ пришёл не от uid 1000</string>
     <string name="compat_sub_patched">Шторка не ответила. Включите показ FPS в Game Cube или уязвимость закрыта патчем.</string>
     <string name="compat_sub_no_gamecube">Game Cube не установлен</string>
     <string name="compat_sub_not_uid1000">Game Cube работает от uid %1$d вместо 1000</string>
+    <string name="compat_sub_other_game">Активна другая игра: %1$s</string>
     <string name="compat_title_add_game">Добавьте в список игр</string>
     <string name="compat_sub_add_game">Включите GC Tune в «Поддерживаемых играх»</string>
 
@@ -41,13 +48,35 @@
     <string name="compat_row_channel">Канал</string>
     <string name="compat_channel_daemon">Демон активен</string>
     <string name="compat_channel_game">В режиме игры</string>
+    <string name="compat_channel_other_game">Игра: %1$s</string>
     <string name="compat_channel_idle">Не активен</string>
+    <string name="compat_row_verified">Проверка uid 1000</string>
+    <string name="compat_verified_never">Не проводилась</string>
     <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_row_storage">Доступ к файлам</string>
+    <string name="compat_row_access">Автозапуск спецвозможностей</string>
     <string name="compat_state_ok">Выдано</string>
+    <string name="compat_state_partial">Только папка приложения</string>
     <string name="compat_state_no">Нет</string>
     <string name="compat_btn_test">Проверить</string>
+    <string name="compat_btn_retry">Повторить</string>
     <string name="compat_btn_testing">Проверка…</string>
     <string name="compat_btn_add_game">Список игр</string>
+
+    <string name="compat_section_blockers">Найденные блокеры и замечания</string>
+    <string name="compat_blocker_no_write_secure">Нет WRITE_SECURE_SETTINGS — команды могут застревать на старом ack</string>
+    <string name="compat_blocker_daemon_off">Демон выключен в настройках приложения</string>
+    <string name="compat_blocker_daemon_sleeping">Демон спит — откройте шторку Game Cube для запуска</string>
+    <string name="compat_blocker_battery">Включена оптимизация батареи — система может убивать службу в фоне</string>
+    <string name="compat_blocker_notif">Уведомления заблокированы — фоновая служба может работать нестабильно</string>
+    <string name="compat_blocker_no_storage">Нет доступа к записи файлов и папки приложения</string>
+    <string name="compat_blocker_partial_storage">Нет доступа ко всем файлам — темы, фото и установка APK могут сбоить</string>
+    <string name="compat_blocker_access_off">Служба спецвозможностей выключена — автозапуск после ребута не сработает</string>
+    <string name="compat_row_cmd_state">gc_tune_cmd</string>
+    <string name="compat_row_battery">Оптимизация батареи</string>
+    <string name="compat_row_notif">Уведомления</string>
+    <string name="compat_state_present">Есть</string>
+    <string name="compat_state_restricted">Ограничено</string>
 
     <!-- Console -->
     <string name="console_title">Консоль</string>

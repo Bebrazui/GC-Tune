@@ -28,9 +28,16 @@
     <string name="compat_title_checking">正在测试通道…</string>
     <string name="compat_sub_checking">请拉出游戏侧边栏并点击性能/帧率面板</string>
     <string name="compat_title_unsupported">设备不受支持</string>
+    <string name="compat_title_verified_idle">已确认兼容</string>
+    <string name="compat_sub_verified_idle">uid 1000 通道当前休眠，执行任务时拉出侧边栏即可</string>
+    <string name="compat_title_no_response">侧边栏无响应</string>
+    <string name="compat_sub_no_response">请拉出游戏侧边栏并打开帧率面板后重试；较新补丁可能已修复此通道。</string>
+    <string name="compat_sub_no_response_verified">此前通道可用。请拉出游戏侧边栏并打开帧率面板后重试。</string>
+    <string name="compat_sub_wrong_uid">响应并非来自 uid 1000</string>
     <string name="compat_sub_patched">侧边栏无响应。请在游戏魔盒中打开帧率面板，或该系统已修复漏洞。</string>
     <string name="compat_sub_no_gamecube">未安装游戏魔盒</string>
     <string name="compat_sub_not_uid1000">游戏魔盒运行在 uid %1$d 而非 1000</string>
+    <string name="compat_sub_other_game">其他游戏运行中：%1$s</string>
     <string name="compat_title_add_game">添加到游戏列表</string>
     <string name="compat_sub_add_game">请在“支持的游戏”中开启 GC Tune</string>
 
@@ -41,13 +48,35 @@
     <string name="compat_row_channel">通道</string>
     <string name="compat_channel_daemon">守护进程运行中</string>
     <string name="compat_channel_game">游戏模式中</string>
+    <string name="compat_channel_other_game">游戏：%1$s</string>
     <string name="compat_channel_idle">未激活</string>
+    <string name="compat_row_verified">uid 1000 检查</string>
+    <string name="compat_verified_never">从未检查</string>
     <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_row_storage">文件访问权限</string>
+    <string name="compat_row_access">无障碍自启</string>
     <string name="compat_state_ok">已授权</string>
+    <string name="compat_state_partial">仅应用目录</string>
     <string name="compat_state_no">未授权</string>
     <string name="compat_btn_test">测试</string>
+    <string name="compat_btn_retry">重试</string>
     <string name="compat_btn_testing">测试中…</string>
     <string name="compat_btn_add_game">游戏列表</string>
+
+    <string name="compat_section_blockers">检测到的阻塞项与提醒</string>
+    <string name="compat_blocker_no_write_secure">缺少 WRITE_SECURE_SETTINGS，命令可能继续执行旧 ack</string>
+    <string name="compat_blocker_daemon_off">应用设置中已关闭守护进程</string>
+    <string name="compat_blocker_daemon_sleeping">守护进程休眠中，拉出游戏侧边栏即可唤醒</string>
+    <string name="compat_blocker_battery">已开启电池优化，系统可能会结束后台服务</string>
+    <string name="compat_blocker_notif">通知权限已禁用，前台服务可能不稳定</string>
+    <string name="compat_blocker_no_storage">无法写入存储或应用目录</string>
+    <string name="compat_blocker_partial_storage">缺少所有文件访问权限，主题、图片和 APK 安装可能失败</string>
+    <string name="compat_blocker_access_off">无障碍服务已关闭，重启后无法自动启动</string>
+    <string name="compat_row_cmd_state">gc_tune_cmd</string>
+    <string name="compat_row_battery">电池优化</string>
+    <string name="compat_row_notif">通知权限</string>
+    <string name="compat_state_present">已存在</string>
+    <string name="compat_state_restricted">受限</string>
 
     <!-- Console -->
     <string name="console_title">控制台</string>

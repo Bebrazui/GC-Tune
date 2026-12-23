@@ -153,6 +153,13 @@ public class Main extends ComponentActivity {
      * $( ... ) as an independent context, so quoting here is safe; the user
      * command itself still goes through executeCurrentCommand's " -> ' pass.
      */
+    private static final String SELF_GRANTS =
+            "cmd deviceidle whitelist +com.poc.gctune >/dev/null 2>&1;"
+            + "pm grant com.poc.gctune android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1;"
+            + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
+            + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
+            + "cmd appops set com.poc.gctune MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1;";
+
     private static final String DAEMON_BOOT =
             "W=gctw;P=/data/bbkcore/theme/.gctw.pid;ex=0;"
             // Single-instance check via lock file ONLY - no /proc cmdline scan.
@@ -172,15 +179,11 @@ public class Main extends ComponentActivity {
             + "echo $$ >$P 2>/dev/null;"
             // Write deduplicating wake handler (reads gc_tune_cmd only; ignores socket input).
             + "echo bj0kKHNldHRpbmdzIGdldCBzZWN1cmUgZ2NfdHVuZV9jbWQgMj4vZGV2L251bGwpO1sgLW4gIiRuIiBdJiZbICIkbiIgIT0gbnVsbCBdJiZ7IGw9JChjYXQgL2RhdGEvYmJrY29yZS90aGVtZS8uZ2N0dy5sYXN0IDI+L2Rldi9udWxsKTtbICIkbiIgIT0gIiRsIiBdJiZ7IHByaW50ZiAlcyAiJG4iID4vZGF0YS9iYmtjb3JlL3RoZW1lLy5nY3R3Lmxhc3QgMj4vZGV2L251bGw7c2ggLWMgIiRuIiA8L2Rldi9udWxsID4vZGV2L251bGwgMj4mMSAmIH07IH0K|base64 -d >$H 2>/dev/null;"
-            // Whitelist GC Tune in Doze and auto-grant WRITE_SECURE_SETTINGS as uid 1000
-            + "cmd deviceidle whitelist +com.poc.gctune >/dev/null 2>&1;"
-            + "pm grant com.poc.gctune android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1;"
+            // Whitelist GC Tune in Doze and auto-grant permissions as uid 1000
+            + SELF_GRANTS
             // Prevent silent self-update of Game Cube so the channel isn't patched unexpectedly
             + "pm disable com.vivo.gamecube/com.vivo.upgradelibrary.common.upgrademode.install.silenttiming.MyPackageInstallReceiver >/dev/null 2>&1;"
             + "cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES deny >/dev/null 2>&1;"
-            + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
-            + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
-            + "cmd appops set com.poc.gctune MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1;"
             // Auto-start unified uid 1000 daemon (nav bar assist and/or APK interceptor) in a single ART VM
             // First kill any legacy standalone ApkInterceptDaemon left over from older versions.
             + "pkill -f com.poc.gctune.ApkInterceptDaemon >/dev/null 2>&1;"
@@ -8407,12 +8410,26 @@ public class Main extends ComponentActivity {
         String c = cmd.trim();
         if (!c.endsWith(";") && !c.endsWith("&")) c = c + ";";
 
+        // Re-run self-grants even when the daemon is already alive (e.g. after APK update).
+        boolean needGrants = false;
+        try {
+            if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) needGrants = true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    && !android.os.Environment.isExternalStorageManager()) needGrants = true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(PKG)) needGrants = true;
+            }
+        } catch (Throwable ignored) {}
+        String grantPrefix = needGrants ? SELF_GRANTS : "";
+
         // Body: output travels through the broadcast extras; the settings
         // value is kept as a fallback channel. The user command itself never
         // contains double quotes (executeCurrentCommand strips them), and the
         // generated parts may quote freely - $( ... ) is parsed as its own
         // context inside the double-quoted layer argument.
-        String body = "b=$({ " + c
+        String body = "b=$({ " + grantPrefix + c
                 + " echo " + RC_MARK + "$?; } 2>&1 | base64 -w 0 | head -c 8000);"
                 + "b=${b:-Cg==};"
                 + "se=$( { settings put system " + ACK_KEY + " " + curAck + "\\|$b 2>&1; echo RC$?; } | base64 -w 0);"
@@ -8534,10 +8551,14 @@ public class Main extends ComponentActivity {
         if (miscRun) miscResult(ok, e);
         if (sysTweaksRun) sysTweaksResult(ok, e);
         if (moduleRun) moduleResult(ok, e);
+        if (ok && !compatRun) {
+            DeviceCompat.INSTANCE.markVerified(this);
+        }
         if (compatRun) {
             compatRun = false;
             String out = e != null && e.out != null ? e.out.trim() : "";
             if (ok && out.contains("uid=1000")) {
+                DeviceCompat.INSTANCE.markVerified(this);
                 compatProbeState = CompatProbeState.OK_UID1000;
                 compatProbeOutput = out;
             } else if (ok) {

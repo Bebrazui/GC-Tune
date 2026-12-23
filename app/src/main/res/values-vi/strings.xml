@@ -28,9 +28,16 @@
     <string name="compat_title_checking">Đang kiểm tra kênh…</string>
     <string name="compat_sub_checking">Kéo thanh bên Game Cube và mở bảng FPS</string>
     <string name="compat_title_unsupported">Thiết bị không được hỗ trợ</string>
+    <string name="compat_title_verified_idle">Đã xác nhận tương thích</string>
+    <string name="compat_sub_verified_idle">Kênh uid 1000 đang nghỉ — mở thanh bên khi chạy tác vụ</string>
+    <string name="compat_title_no_response">Thanh bên không phản hồi</string>
+    <string name="compat_sub_no_response">Mở thanh bên Game Cube, bảng FPS rồi thử lại. Bản vá mới có thể đã chặn kênh.</string>
+    <string name="compat_sub_no_response_verified">Trước đó kênh vẫn hoạt động. Mở thanh bên Game Cube, bảng FPS rồi thử lại.</string>
+    <string name="compat_sub_wrong_uid">Phản hồi không đến từ uid 1000</string>
     <string name="compat_sub_patched">Không có phản hồi. Hãy bật bảng FPS trong Game Cube hoặc bản ROM đã vá lỗi.</string>
     <string name="compat_sub_no_gamecube">Chưa cài đặt Game Cube</string>
     <string name="compat_sub_not_uid1000">Game Cube chạy với uid %1$d thay vì 1000</string>
+    <string name="compat_sub_other_game">Game khác đang chạy: %1$s</string>
     <string name="compat_title_add_game">Thêm vào danh sách game</string>
     <string name="compat_sub_add_game">Bật GC Tune trong Trò chơi được hỗ trợ</string>
 
@@ -41,13 +48,35 @@
     <string name="compat_row_channel">Kênh</string>
     <string name="compat_channel_daemon">Daemon đang chạy</string>
     <string name="compat_channel_game">Đang ở chế độ game</string>
+    <string name="compat_channel_other_game">Game: %1$s</string>
     <string name="compat_channel_idle">Không hoạt động</string>
+    <string name="compat_row_verified">Kiểm tra uid 1000</string>
+    <string name="compat_verified_never">Chưa kiểm tra</string>
     <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_row_storage">Quyền truy cập tệp</string>
+    <string name="compat_row_access">Tự khởi chạy trợ năng</string>
     <string name="compat_state_ok">Đã cấp</string>
+    <string name="compat_state_partial">Chỉ thư mục ứng dụng</string>
     <string name="compat_state_no">Chưa có</string>
     <string name="compat_btn_test">Kiểm tra</string>
+    <string name="compat_btn_retry">Thử lại</string>
     <string name="compat_btn_testing">Đang kiểm tra…</string>
     <string name="compat_btn_add_game">Danh sách game</string>
+
+    <string name="compat_section_blockers">Các nguyên nhân chặn và cảnh báo</string>
+    <string name="compat_blocker_no_write_secure">Thiếu WRITE_SECURE_SETTINGS — lệnh có thể bị kẹt ở ack cũ</string>
+    <string name="compat_blocker_daemon_off">Daemon đang tắt trong cài đặt ứng dụng</string>
+    <string name="compat_blocker_daemon_sleeping">Daemon đang nghỉ — mở thanh bên Game Cube để khởi động</string>
+    <string name="compat_blocker_battery">Đang bật tối ưu hóa pin — hệ thống có thể tắt dịch vụ nền</string>
+    <string name="compat_blocker_notif">Đã chặn thông báo — dịch vụ nền có thể không ổn định</string>
+    <string name="compat_blocker_no_storage">Không thể ghi tệp hoặc thư mục ứng dụng</string>
+    <string name="compat_blocker_partial_storage">Thiếu quyền toàn bộ tệp — theme, ảnh và cài APK có thể lỗi</string>
+    <string name="compat_blocker_access_off">Dịch vụ trợ năng đang tắt — tự chạy sau khởi động lại sẽ không hoạt động</string>
+    <string name="compat_row_cmd_state">gc_tune_cmd</string>
+    <string name="compat_row_battery">Tối ưu hóa pin</string>
+    <string name="compat_row_notif">Thông báo</string>
+    <string name="compat_state_present">Có</string>
+    <string name="compat_state_restricted">Hạn chế</string>
 
     <!-- Console -->
     <string name="console_title">Bảng lệnh</string>

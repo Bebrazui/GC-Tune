@@ -114,7 +114,25 @@ public final class DiagLogger {
                     .append(", uid=").append(snap.getGameCubeUid()).append(")\n");
             sb.append("In game mode: ").append(snap.getInGameMode()).append('\n');
             sb.append("Daemon alive: ").append(snap.getDaemonAlive()).append('\n');
+            sb.append("daemon_on: ").append(snap.getDaemonEnabled())
+                    .append(", require_game: ").append(snap.getRequireGame()).append('\n');
             sb.append("WRITE_SECURE_SETTINGS: ").append(snap.getHasWriteSecure()).append('\n');
+            sb.append("gc_tune_cmd present: ").append(snap.getHasGcTuneCmd())
+                    .append(", gc_tune_ack present: ").append(snap.getHasGcTuneAck()).append('\n');
+            if (snap.getHasGcTuneAck()) {
+                String ack = snap.getGcTuneAckRaw();
+                if (ack.length() > 64) ack = ack.substring(0, 64) + "...";
+                sb.append("gc_tune_ack: ").append(ack).append('\n');
+            }
+            sb.append("Ignoring battery optimizations: ").append(snap.getIgnoringBatteryOpt()).append('\n');
+            sb.append("Notifications enabled: ").append(snap.getNotificationsEnabled()).append('\n');
+            sb.append("MANAGE_EXTERNAL_STORAGE: ").append(snap.getHasAllFilesAccess()).append('\n');
+            sb.append("Staging writable: ").append(snap.getStagingWritable()).append('\n');
+            sb.append("Accessibility auto-start: ").append(snap.getAccessibilityEnabled()).append('\n');
+            sb.append("Last verified uid1000 ms: ").append(snap.getLastVerifiedMs()).append('\n');
+            sb.append("Verdict: ").append(DeviceCompat.INSTANCE.resolveVerdict(snap)).append('\n');
+            sb.append("Primary blocker: ").append(snap.getPrimaryBlocker()).append('\n');
+            sb.append("Blockers: ").append(snap.getBlockers()).append('\n');
         } catch (Throwable t) {
             sb.append("Compat inspect error: ").append(t).append('\n');
         }

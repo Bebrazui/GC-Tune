@@ -28,9 +28,16 @@
     <string name="compat_title_checking">Testing channel…</string>
     <string name="compat_sub_checking">Pull the Game Cube sidebar and open FPS panel</string>
     <string name="compat_title_unsupported">Device not supported</string>
+    <string name="compat_title_verified_idle">Verified compatible</string>
+    <string name="compat_sub_verified_idle">uid 1000 channel is idle — open sidebar when running a task</string>
+    <string name="compat_title_no_response">Sidebar did not respond</string>
+    <string name="compat_sub_no_response">Open Game Cube sidebar, FPS panel and retry. Newer patches may block this channel.</string>
+    <string name="compat_sub_no_response_verified">Worked before. Open Game Cube sidebar, FPS panel and retry.</string>
+    <string name="compat_sub_wrong_uid">Response did not come from uid 1000</string>
     <string name="compat_sub_patched">No sidebar response. Enable FPS monitor in Game Cube or the firmware is patched.</string>
     <string name="compat_sub_no_gamecube">Game Cube is not installed</string>
     <string name="compat_sub_not_uid1000">Game Cube runs as uid %1$d instead of 1000</string>
+    <string name="compat_sub_other_game">Another game active: %1$s</string>
     <string name="compat_title_add_game">Add to game list</string>
     <string name="compat_sub_add_game">Enable GC Tune in Supported Games</string>
 
@@ -41,13 +48,35 @@
     <string name="compat_row_channel">Channel</string>
     <string name="compat_channel_daemon">Daemon active</string>
     <string name="compat_channel_game">In game mode</string>
+    <string name="compat_channel_other_game">Game: %1$s</string>
     <string name="compat_channel_idle">Idle</string>
+    <string name="compat_row_verified">uid 1000 check</string>
+    <string name="compat_verified_never">Never</string>
     <string name="compat_row_secure">WRITE_SECURE_SETTINGS</string>
+    <string name="compat_row_storage">File access</string>
+    <string name="compat_row_access">Accessibility auto-start</string>
     <string name="compat_state_ok">Granted</string>
+    <string name="compat_state_partial">App folder only</string>
     <string name="compat_state_no">Missing</string>
     <string name="compat_btn_test">Test</string>
+    <string name="compat_btn_retry">Retry</string>
     <string name="compat_btn_testing">Testing…</string>
     <string name="compat_btn_add_game">Game list</string>
+
+    <string name="compat_section_blockers">Detected blockers and warnings</string>
+    <string name="compat_blocker_no_write_secure">Missing WRITE_SECURE_SETTINGS — commands may reuse a stale ack</string>
+    <string name="compat_blocker_daemon_off">Daemon is disabled in app settings</string>
+    <string name="compat_blocker_daemon_sleeping">Daemon is idle — open Game Cube sidebar to wake it</string>
+    <string name="compat_blocker_battery">Battery optimization is enabled — the system may kill the service</string>
+    <string name="compat_blocker_notif">Notifications are blocked — foreground service may be unstable</string>
+    <string name="compat_blocker_no_storage">Cannot write to storage or app folder</string>
+    <string name="compat_blocker_partial_storage">No all-files access — themes, photos and APK installs may fail</string>
+    <string name="compat_blocker_access_off">Accessibility service is off — reboot auto-start will not run</string>
+    <string name="compat_row_cmd_state">gc_tune_cmd</string>
+    <string name="compat_row_battery">Battery optimization</string>
+    <string name="compat_row_notif">Notifications</string>
+    <string name="compat_state_present">Present</string>
+    <string name="compat_state_restricted">Restricted</string>
 
     <!-- Console -->
     <string name="console_title">Console</string>
