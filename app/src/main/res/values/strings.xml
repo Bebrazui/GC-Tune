@@ -20,6 +20,24 @@
     <string name="setup_continue">Перейти в приложение</string>
     <string name="setup_skip">Пропустить</string>
 
+    <string name="apk_hint_corrupt">Файл скопировался не полностью или повреждён. Попробуйте открыть APK ещё раз.</string>
+    <string name="apk_hint_signature">Установлена версия с другой подписью. Сначала удалите старое приложение.</string>
+    <string name="apk_hint_downgrade">Установлена более новая версия. Включите разрешение отката в настройках установщика.</string>
+    <string name="apk_hint_old_sdk">Слишком старый targetSdk. Включите обход ограничения в настройках установщика.</string>
+
+    <string name="assist_opt_custom_app">Любое приложение…</string>
+    <string name="assist_opt_custom_app_sub">Выбрать установленное приложение</string>
+    <string name="assist_opt_custom_intent">Свой интент…</string>
+    <string name="assist_opt_custom_intent_sub">Компонент, действие, флаги и параметры</string>
+    <string name="assist_search_app_hint">Поиск приложения или пакета</string>
+    <string name="assist_pick_app_title">Приложение на полоску</string>
+    <string name="assist_intent_title">Свой интент на полоску</string>
+    <string name="assist_intent_name_hint">Название (например, MiCTS)</string>
+    <string name="assist_intent_args_hint">Аргументы am start (-n pkg/.Act -a ... -f 0x10000000 --ez key true)</string>
+    <string name="assist_intent_save">Сохранить</string>
+    <string name="assist_intent_empty">Введите аргументы интента</string>
+    <string name="assist_intent_default_label">Свой интент</string>
+
     <!-- Device Compatibility Banner -->
     <string name="compat_title_ready">Устройство поддерживается</string>
     <string name="compat_sub_ready">Канал uid 1000 активен</string>

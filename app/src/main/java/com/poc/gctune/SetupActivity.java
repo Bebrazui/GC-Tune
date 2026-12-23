@@ -88,7 +88,7 @@ public class SetupActivity extends ComponentActivity {
         }
 
         uiState.setShowLangPicker(!langChosen);
-        uiState.setSelectedLang(LocaleHelper.getLang(this));
+        uiState.setSelectedLang(LocaleHelper.effectiveLang(this));
 
         ComposeHosts.mountSetup(this, uiState, new SetupCallbacks() {
             @Override
@@ -104,18 +104,27 @@ public class SetupActivity extends ComponentActivity {
 
             @Override
             public void onContinue() {
+                if (!LocaleHelper.isChosen(SetupActivity.this)) {
+                    LocaleHelper.setLang(SetupActivity.this, LocaleHelper.detectRegionLang());
+                }
                 prefs.edit().putBoolean("setup_done", true).apply();
                 goMain(false);
             }
 
             @Override
             public void onSkip() {
+                if (!LocaleHelper.isChosen(SetupActivity.this)) {
+                    LocaleHelper.setLang(SetupActivity.this, LocaleHelper.detectRegionLang());
+                }
                 prefs.edit().putBoolean("setup_done", true).apply();
                 goMain(false);
             }
 
             @Override
             public void onRunCompatTest() {
+                if (!LocaleHelper.isChosen(SetupActivity.this)) {
+                    LocaleHelper.setLang(SetupActivity.this, LocaleHelper.detectRegionLang());
+                }
                 prefs.edit().putBoolean("setup_done", true).apply();
                 goMain(true);
             }

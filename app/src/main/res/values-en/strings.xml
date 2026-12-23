@@ -20,6 +20,24 @@
     <string name="setup_continue">Open app</string>
     <string name="setup_skip">Skip</string>
 
+    <string name="apk_hint_corrupt">The file is incomplete or corrupted. Try opening the APK again.</string>
+    <string name="apk_hint_signature">A version with a different signature is installed. Uninstall the old app first.</string>
+    <string name="apk_hint_downgrade">A newer version is installed. Enable downgrade in the installer settings.</string>
+    <string name="apk_hint_old_sdk">Target SDK is too old. Enable the old targetSdk bypass in the installer settings.</string>
+
+    <string name="assist_opt_custom_app">Any app…</string>
+    <string name="assist_opt_custom_app_sub">Pick an installed launcher app</string>
+    <string name="assist_opt_custom_intent">Custom intent…</string>
+    <string name="assist_opt_custom_intent_sub">Component, action, flags and extras</string>
+    <string name="assist_search_app_hint">Search app or package</string>
+    <string name="assist_pick_app_title">App for navigation bar</string>
+    <string name="assist_intent_title">Custom intent for navigation bar</string>
+    <string name="assist_intent_name_hint">Label (e.g. MiCTS)</string>
+    <string name="assist_intent_args_hint">am start args (-n pkg/.Act -a ... -f 0x10000000 --ez key true)</string>
+    <string name="assist_intent_save">Save</string>
+    <string name="assist_intent_empty">Enter intent arguments</string>
+    <string name="assist_intent_default_label">Custom intent</string>
+
     <!-- Device Compatibility Banner -->
     <string name="compat_title_ready">Device supported</string>
     <string name="compat_sub_ready">uid 1000 channel active</string>

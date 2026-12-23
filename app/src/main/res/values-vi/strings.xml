@@ -20,6 +20,24 @@
     <string name="setup_continue">Vào ứng dụng</string>
     <string name="setup_skip">Bỏ qua</string>
 
+    <string name="apk_hint_corrupt">Tệp chưa hoàn chỉnh hoặc bị hỏng. Hãy mở lại APK.</string>
+    <string name="apk_hint_signature">Đã cài phiên bản khác chữ ký. Hãy gỡ bản cũ trước.</string>
+    <string name="apk_hint_downgrade">Đã cài phiên bản mới hơn. Bật cho phép hạ cấp trong cài đặt trình cài đặt.</string>
+    <string name="apk_hint_old_sdk">targetSdk quá cũ. Bật bỏ qua giới hạn targetSdk trong cài đặt trình cài đặt.</string>
+
+    <string name="assist_opt_custom_app">Ứng dụng bất kỳ…</string>
+    <string name="assist_opt_custom_app_sub">Chọn ứng dụng đã cài</string>
+    <string name="assist_opt_custom_intent">Intent tùy chỉnh…</string>
+    <string name="assist_opt_custom_intent_sub">Component, action, flags và extras</string>
+    <string name="assist_search_app_hint">Tìm ứng dụng hoặc tên gói</string>
+    <string name="assist_pick_app_title">Ứng dụng cho thanh điều hướng</string>
+    <string name="assist_intent_title">Intent tùy chỉnh cho thanh điều hướng</string>
+    <string name="assist_intent_name_hint">Tên hiển thị (ví dụ: MiCTS)</string>
+    <string name="assist_intent_args_hint">Tham số am start (-n pkg/.Act -a ... -f 0x10000000 --ez key true)</string>
+    <string name="assist_intent_save">Lưu</string>
+    <string name="assist_intent_empty">Nhập tham số intent</string>
+    <string name="assist_intent_default_label">Intent tùy chỉnh</string>
+
     <!-- Device Compatibility Banner -->
     <string name="compat_title_ready">Thiết bị được hỗ trợ</string>
     <string name="compat_sub_ready">Kênh uid 1000 đang hoạt động</string>

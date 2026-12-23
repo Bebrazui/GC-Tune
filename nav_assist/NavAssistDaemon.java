@@ -123,9 +123,26 @@ public class NavAssistDaemon {
             @Override public void run() {
                 java.lang.Process p = null;
                 try {
-                    p = Runtime.getRuntime().exec(argv);
-                    p.waitFor(5, TimeUnit.SECONDS);
-                    log("FIRE " + label);
+                    ProcessBuilder pb = new ProcessBuilder(argv);
+                    pb.redirectErrorStream(true);
+                    p = pb.start();
+                    StringBuilder out = new StringBuilder();
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(p.getInputStream(), "UTF-8"))) {
+                        String line;
+                        while ((line = br.readLine()) != null && out.length() < 400) {
+                            if (out.length() > 0) out.append(" | ");
+                            out.append(line.trim());
+                        }
+                    } catch (Throwable ignored) {}
+                    boolean finished = p.waitFor(5, TimeUnit.SECONDS);
+                    int rc = finished ? p.exitValue() : -1;
+                    String msg = out.toString();
+                    if (rc != 0 || msg.contains("Error") || msg.contains("Exception") || msg.contains("Permission Denial")) {
+                        log("FIRE_FAIL " + label + " rc=" + rc + " " + msg);
+                    } else {
+                        log("FIRE " + label + " rc=" + rc + (msg.isEmpty() ? "" : " " + msg));
+                    }
                 } catch (Throwable e) {
                     log("FIRE_ERR " + e);
                 } finally {
@@ -167,6 +184,25 @@ public class NavAssistDaemon {
             return !(r instanceof Boolean) || (Boolean) r;
         } catch (Throwable t) {
             return true;
+        }
+    }
+
+    private static void rebindAssistantRole() {
+        java.lang.Process p = null;
+        try {
+            String cmd = "h=$(cmd role get-role-holders --user 0 android.app.role.ASSISTANT 2>/dev/null | head -n1 | tr -d ' \\r\\n'); "
+                    + "[ -z \"$h\" ] && h=com.google.android.googlequicksearchbox; "
+                    + "cmd role remove-role-holder --user 0 android.app.role.ASSISTANT \"$h\" >/dev/null 2>&1; "
+                    + "sleep 0.3; "
+                    + "cmd role add-role-holder --user 0 android.app.role.ASSISTANT \"$h\" >/dev/null 2>&1; "
+                    + "sleep 0.4; echo REBIND=$h";
+            p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+            p.waitFor(4, TimeUnit.SECONDS);
+            log("VIS_REBIND done");
+        } catch (Throwable t) {
+            log("VIS_REBIND_ERR " + t);
+        } finally {
+            closeProc(p);
         }
     }
 
@@ -240,11 +276,17 @@ public class NavAssistDaemon {
                     return;
                 } else if ("gemini".equals(target)) {
                     if (!triggerVoiceSession(true)) {
-                        execDetached(new String[]{"input", "keyevent", "219"}, "gemini_fallback");
+                        rebindAssistantRole();
+                        if (!triggerVoiceSession(true)) {
+                            execDetached(new String[]{"input", "keyevent", "219"}, "gemini_fallback");
+                        }
                     }
                 } else if (target == null || target.isEmpty() || "system".equals(target) || "cts".equals(target)) {
                     if (!triggerVoiceSession(false)) {
-                        execDetached(new String[]{"input", "keyevent", "219"}, "cts_fallback");
+                        rebindAssistantRole();
+                        if (!triggerVoiceSession(false)) {
+                            execDetached(new String[]{"input", "keyevent", "219"}, "cts_fallback");
+                        }
                     }
                 } else if (target.startsWith("app:")) {
                     String comp = target.substring(4).trim();
@@ -261,13 +303,19 @@ public class NavAssistDaemon {
                     java.util.List<String> argv = new java.util.ArrayList<String>();
                     argv.add("am");
                     argv.add("start");
-                    appendShellTokens(raw, argv);
-                    if (argv.size() > 2) {
+                    java.util.List<String> tokens = new java.util.ArrayList<String>();
+                    appendShellTokens(raw, tokens);
+                    if (!tokens.contains("--user")) {
+                        argv.add("--user");
+                        argv.add("0");
+                    }
+                    argv.addAll(tokens);
+                    if (!tokens.isEmpty()) {
                         execDetached(argv.toArray(new String[0]), "custom_intent");
                     }
                 } else {
                     execDetached(new String[]{
-                            "am", "start", "-a", "android.intent.action.ASSIST", "-n", target
+                            "am", "start", "--user", "0", "-a", "android.intent.action.ASSIST", "-n", target
                     }, target);
                 }
             } catch (Throwable t) {

@@ -602,13 +602,13 @@ private fun ApkInstallerDialog(
                                         val hint = when {
                                             state.statusText.contains("INSTALL_PARSE_FAILED_NO_CERTIFICATES") ||
                                                 state.statusText.contains("SHA-256") ->
-                                                "Файл скопировался не полностью или повреждён. Попробуйте открыть APK ещё раз."
+                                                stringResource(R.string.apk_hint_corrupt)
                                             state.statusText.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") ->
-                                                "Установлена версия с другой подписью. Сначала удалите старое приложение."
+                                                stringResource(R.string.apk_hint_signature)
                                             state.statusText.contains("INSTALL_FAILED_VERSION_DOWNGRADE") ->
-                                                "Установлена более новая версия. Включите разрешение отката в настройках установщика."
+                                                stringResource(R.string.apk_hint_downgrade)
                                             state.statusText.contains("INSTALL_FAILED_DEPRECATED_SDK_VERSION") ->
-                                                "Слишком старый targetSdk. Включите обход ограничения в настройках установщика."
+                                                stringResource(R.string.apk_hint_old_sdk)
                                             else -> null
                                         }
                                         if (hint != null) {

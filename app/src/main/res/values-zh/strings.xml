@@ -20,6 +20,24 @@
     <string name="setup_continue">进入应用</string>
     <string name="setup_skip">跳过</string>
 
+    <string name="apk_hint_corrupt">文件不完整或已损坏，请重新打开 APK。</string>
+    <string name="apk_hint_signature">已安装不同签名的版本，请先卸载旧应用。</string>
+    <string name="apk_hint_downgrade">已安装更新版本，请在安装器设置中开启允许降级。</string>
+    <string name="apk_hint_old_sdk">targetSdk 过低，请在安装器设置中开启绕过旧 SDK 限制。</string>
+
+    <string name="assist_opt_custom_app">任意应用…</string>
+    <string name="assist_opt_custom_app_sub">选择已安装的应用</string>
+    <string name="assist_opt_custom_intent">自定义 Intent…</string>
+    <string name="assist_opt_custom_intent_sub">组件、Action、Flag 和参数</string>
+    <string name="assist_search_app_hint">搜索应用或包名</string>
+    <string name="assist_pick_app_title">导航栏启动应用</string>
+    <string name="assist_intent_title">导航栏自定义 Intent</string>
+    <string name="assist_intent_name_hint">名称（例如 MiCTS）</string>
+    <string name="assist_intent_args_hint">am start 参数 (-n pkg/.Act -a ... -f 0x10000000 --ez key true)</string>
+    <string name="assist_intent_save">保存</string>
+    <string name="assist_intent_empty">请输入 Intent 参数</string>
+    <string name="assist_intent_default_label">自定义 Intent</string>
+
     <!-- Device Compatibility Banner -->
     <string name="compat_title_ready">设备受支持</string>
     <string name="compat_sub_ready">uid 1000 通道已激活</string>
