@@ -388,12 +388,24 @@ public final class ApkInstallerBackend {
     }
 
     public static String buildDefaultInstallerCommand(boolean enable) {
+        return buildDefaultInstallerCommand(enable, null);
+    }
+
+    public static String buildDefaultInstallerCommand(boolean enable, String stagedDex) {
         if (!enable) {
             return "rm -f " + ApkInterceptDaemon.FLAG_FILE + " /data/bbkcore/theme/.gct_apk.pid; "
                     + "pm enable " + STOCK_INSTALL_START + " >/dev/null 2>&1; "
                     + "echo INTERCEPT_OFF";
         }
+        String installDex = (stagedDex != null && !stagedDex.isEmpty())
+                ? "if [ -s " + singleQuote(stagedDex) + " ]; then "
+                  + "cp " + singleQuote(stagedDex) + " /data/bbkcore/theme/nav_assist.dex.tmp "
+                  + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex.tmp "
+                  + "&& mv -f /data/bbkcore/theme/nav_assist.dex.tmp /data/bbkcore/theme/nav_assist.dex "
+                  + "&& rm -f " + singleQuote(stagedDex) + "; fi; "
+                : "";
         return "pm enable " + STOCK_INSTALL_START + " >/dev/null 2>&1; "
+                + installDex
                 + "touch " + ApkInterceptDaemon.FLAG_FILE + "; "
                 + "p=$(cat /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_apk.pid 2>/dev/null | head -n 1); "
                 + "if [ -n \"$p\" ] && grep -q NavAssist /proc/$p/cmdline 2>/dev/null; then "

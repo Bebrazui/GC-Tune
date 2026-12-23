@@ -244,13 +244,36 @@ public class ApkInstallerActivity extends ComponentActivity {
         runUid1000(cmd);
     }
 
+    private String stageNavDex() {
+        java.io.File dir = getExternalFilesDir(null);
+        if (dir == null) {
+            dir = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS);
+        }
+        dir.mkdirs();
+        java.io.File dst = new java.io.File(dir, ".gct_nav.dex");
+        try (java.io.InputStream in = getAssets().open("nav_assist.dex");
+             java.io.FileOutputStream fos = new java.io.FileOutputStream(dst)) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            fos.flush();
+        } catch (Throwable t) {
+            return null;
+        }
+        //noinspection ResultOfMethodCallIgnored
+        dst.setReadable(true, false);
+        return dst.getAbsolutePath();
+    }
+
     private void toggleDefaultInstaller(boolean enable) {
         if (busy) return;
         pendingAction = enable ? "default_on" : "default_off";
         uiState.setDefaultInstallerBusy(true);
         uiState.setStatusError(false);
         uiState.setStatusText("");
-        runUid1000(ApkInstallerBackend.buildDefaultInstallerCommand(enable));
+        String stagedDex = enable ? stageNavDex() : null;
+        runUid1000(ApkInstallerBackend.buildDefaultInstallerCommand(enable, stagedDex));
     }
 
     private void runUid1000(String rawCmd) {
