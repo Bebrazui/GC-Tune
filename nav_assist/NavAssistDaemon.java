@@ -246,6 +246,25 @@ public class NavAssistDaemon {
                     if (!triggerVoiceSession(false)) {
                         execDetached(new String[]{"input", "keyevent", "219"}, "cts_fallback");
                     }
+                } else if (target.startsWith("app:")) {
+                    String comp = target.substring(4).trim();
+                    if (!comp.isEmpty()) {
+                        execDetached(new String[]{
+                                "am", "start", "--user", "0", "-n", comp
+                        }, "app:" + comp);
+                    }
+                } else if (target.startsWith("intent:")) {
+                    String raw = target.substring(7).trim();
+                    if (raw.startsWith("am start ")) {
+                        raw = raw.substring(9).trim();
+                    }
+                    java.util.List<String> argv = new java.util.ArrayList<String>();
+                    argv.add("am");
+                    argv.add("start");
+                    appendShellTokens(raw, argv);
+                    if (argv.size() > 2) {
+                        execDetached(argv.toArray(new String[0]), "custom_intent");
+                    }
                 } else {
                     execDetached(new String[]{
                             "am", "start", "-a", "android.intent.action.ASSIST", "-n", target
@@ -256,6 +275,34 @@ public class NavAssistDaemon {
             }
         }
     };
+
+    private static void appendShellTokens(String raw, java.util.List<String> out) {
+        StringBuilder cur = new StringBuilder();
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean esc = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (esc) {
+                cur.append(c);
+                esc = false;
+            } else if (c == '\\' && !inSingle) {
+                esc = true;
+            } else if (c == '\'' && !inDouble) {
+                inSingle = !inSingle;
+            } else if (c == '"' && !inSingle) {
+                inDouble = !inDouble;
+            } else if (Character.isWhitespace(c) && !inSingle && !inDouble) {
+                if (cur.length() > 0) {
+                    out.add(cur.toString());
+                    cur.setLength(0);
+                }
+            } else {
+                cur.append(c);
+            }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+    }
 
     private static Point getDisplaySize() {
         Point p = cachedDisplaySize;

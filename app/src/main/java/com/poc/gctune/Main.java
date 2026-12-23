@@ -1022,6 +1022,10 @@ public class Main extends ComponentActivity {
             @Override public void onSelectAssistantOption(String pkg, String target, String label) {
                 if ("stock".equals(target)) {
                     restoreStockAssistant();
+                } else if ("pick_app".equals(target)) {
+                    showCustomAppPicker();
+                } else if ("custom_intent".equals(target)) {
+                    showCustomIntentDialog();
                 } else {
                     applySystemAssistant(pkg, target, label);
                 }
@@ -7253,6 +7257,22 @@ public class Main extends ComponentActivity {
         }
     }
 
+    private static final String MICTS_PKG = "com.parallelc.micts";
+
+    private String resolveMictsComponent() {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            pm.getPackageInfo(MICTS_PKG, 0);
+            Intent li = pm.getLaunchIntentForPackage(MICTS_PKG);
+            if (li != null && li.getComponent() != null) {
+                return li.getComponent().flattenToShortString();
+            }
+            return MICTS_PKG + "/.ui.activity.MainActivity";
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private java.util.List<com.poc.gctune.ui.AssistantOptionItem> buildAssistantOptions() {
         java.util.List<com.poc.gctune.ui.AssistantOptionItem> out = new java.util.ArrayList<>();
         out.add(new com.poc.gctune.ui.AssistantOptionItem("Встроенный", "Сбросить на сток OriginOS", "", "stock"));
@@ -7260,6 +7280,10 @@ public class Main extends ComponentActivity {
                 "com.google.android.googlequicksearchbox", "cts"));
         out.add(new com.poc.gctune.ui.AssistantOptionItem("Gemini", "com.google.android.googlequicksearchbox",
                 "com.google.android.googlequicksearchbox", "gemini"));
+        String mictsComp = resolveMictsComponent();
+        if (mictsComp != null) {
+            out.add(new com.poc.gctune.ui.AssistantOptionItem("MiCTS", mictsComp, MICTS_PKG, "app:" + mictsComp));
+        }
         try {
             android.content.pm.PackageManager pm = getPackageManager();
             Intent q = new Intent(Intent.ACTION_ASSIST);
@@ -7270,13 +7294,140 @@ public class Main extends ComponentActivity {
                     String pkg = ri.activityInfo.packageName;
                     String cls = ri.activityInfo.name;
                     if ("com.google.android.googlequicksearchbox".equals(pkg)) continue;
+                    if (MICTS_PKG.equals(pkg)) continue;
                     CharSequence appName = pkg;
                     try { appName = pm.getApplicationLabel(ri.activityInfo.applicationInfo); } catch (Throwable ignored) {}
                     out.add(new com.poc.gctune.ui.AssistantOptionItem(appName.toString(), pkg, pkg, pkg + "/" + cls));
                 }
             }
         } catch (Throwable ignored) {}
+        out.add(new com.poc.gctune.ui.AssistantOptionItem("Любое приложение…", "Выбрать установленное приложение", "", "pick_app"));
+        out.add(new com.poc.gctune.ui.AssistantOptionItem("Свой интент…", "Component, action, flags, extras", "", "custom_intent"));
         return out;
+    }
+
+    private void showCustomAppPicker() {
+        try {
+            final android.content.pm.PackageManager pm = getPackageManager();
+            Intent q = new Intent(Intent.ACTION_MAIN);
+            q.addCategory(Intent.CATEGORY_LAUNCHER);
+            java.util.List<android.content.pm.ResolveInfo> raw = pm.queryIntentActivities(q, 0);
+            final java.util.List<String[]> all = new java.util.ArrayList<>();
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            if (raw != null) {
+                for (android.content.pm.ResolveInfo ri : raw) {
+                    if (ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    String cls = ri.activityInfo.name;
+                    String comp = pkg + "/" + cls;
+                    if (!seen.add(comp)) continue;
+                    String name = pkg;
+                    try { name = pm.getApplicationLabel(ri.activityInfo.applicationInfo).toString(); } catch (Throwable ignored) {}
+                    all.add(new String[]{name, pkg, comp});
+                }
+            }
+            java.util.Collections.sort(all, new java.util.Comparator<String[]>() {
+                @Override public int compare(String[] a, String[] b) {
+                    return a[0].compareToIgnoreCase(b[0]);
+                }
+            });
+            final java.util.List<String[]> filtered = new java.util.ArrayList<>(all);
+            int pad = (int) (16 * getResources().getDisplayMetrics().density);
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(pad, pad / 2, pad, 0);
+            final EditText search = new EditText(this);
+            search.setHint("Поиск приложения или пакета");
+            search.setSingleLine(true);
+            root.addView(search);
+            final android.widget.ListView lv = new android.widget.ListView(this);
+            final android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(
+                    this, android.R.layout.simple_list_item_1);
+            lv.setAdapter(adapter);
+            int listH = (int) (340 * getResources().getDisplayMetrics().density);
+            root.addView(lv, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, listH));
+            final Runnable refill = new Runnable() {
+                @Override public void run() {
+                    String qStr = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+                    filtered.clear();
+                    adapter.clear();
+                    for (String[] item : all) {
+                        if (qStr.isEmpty()
+                                || item[0].toLowerCase(java.util.Locale.ROOT).contains(qStr)
+                                || item[1].toLowerCase(java.util.Locale.ROOT).contains(qStr)) {
+                            filtered.add(item);
+                            adapter.add(item[0] + "\n" + item[1]);
+                        }
+                    }
+                    adapter.notifyDataSetChanged();
+                }
+            };
+            refill.run();
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refill.run(); }
+                @Override public void afterTextChanged(android.text.Editable s) {}
+            });
+            final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Приложение на полоску")
+                    .setView(root)
+                    .setNegativeButton("Отмена", null)
+                    .create();
+            lv.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+                @Override public void onItemClick(android.widget.AdapterView<?> parent, View view, int pos, long id) {
+                    if (pos < 0 || pos >= filtered.size()) return;
+                    String[] picked = filtered.get(pos);
+                    dlg.dismiss();
+                    applySystemAssistant(picked[1], "app:" + picked[2], picked[0]);
+                }
+            });
+            dlg.show();
+        } catch (Throwable t) {
+            toast("Ошибка: " + t.getMessage());
+        }
+    }
+
+    private void showCustomIntentDialog() {
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad / 2, pad, 0);
+        final EditText nameEt = new EditText(this);
+        nameEt.setHint("Название (например, MiCTS)");
+        nameEt.setSingleLine(true);
+        nameEt.setText(prefs.getString("custom_intent_label", ""));
+        root.addView(nameEt);
+        final EditText argsEt = new EditText(this);
+        argsEt.setHint("Аргументы am start (-n pkg/.Act -a ... -f 0x10000000 --ez key true)");
+        argsEt.setText(prefs.getString("custom_intent_args", ""));
+        argsEt.setMinLines(2);
+        root.addView(argsEt);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Свой интент на полоску")
+                .setView(root)
+                .setPositiveButton("Сохранить", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int which) {
+                        String rawArgs = argsEt.getText().toString().trim();
+                        if (rawArgs.isEmpty()) {
+                            toast("Введите аргументы интента");
+                            return;
+                        }
+                        if (rawArgs.startsWith("am start ")) {
+                            rawArgs = rawArgs.substring(9).trim();
+                        }
+                        String label = nameEt.getText().toString().trim();
+                        if (label.isEmpty()) label = "Свой интент";
+                        prefs.edit()
+                                .putString("custom_intent_label", label)
+                                .putString("custom_intent_args", rawArgs)
+                                .apply();
+                        String pkgHint = rawArgs.contains("/") ? rawArgs : "intent";
+                        applySystemAssistant(pkgHint, "intent:" + rawArgs, label);
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void pickSystemAssistant() {
@@ -7444,8 +7595,9 @@ public class Main extends ComponentActivity {
             miscAssistStatus.setTextColor(Ui.PROMPT);
         }
         if (miscUiState != null) miscUiState.setAssistStatus("Назначаю " + pkg + "…");
+        String escTarget = target.replace("'", "'\\''");
         StringBuilder sb = new StringBuilder();
-        sb.append("printf %s '").append(target).append("' >/data/bbkcore/theme/.gct_nav.target 2>/dev/null; ");
+        sb.append("printf %s '").append(escTarget).append("' >/data/bbkcore/theme/.gct_nav.target 2>/dev/null; ");
         if ("system".equals(target) || "cts".equals(target) || "gemini".equals(target)) {
             sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; ");
             sb.append("cmd role add-role-holder --user 0 android.app.role.ASSISTANT ").append(pkg).append(" 2>&1; ");
