@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- loopback socket wake trigger to local uid1000 daemon (127.0.0.1:19998) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Avoids EACCES when staging theme/font/dex files shared with uid 1000 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- Custom Shizuku-style permission for third-party apps calling BridgeProvider -->
     <permission
         android:name="com.poc.gctune.permission.UID1000_API"

@@ -180,6 +180,7 @@ public class Main extends ComponentActivity {
             + "cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES deny >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune RUN_IN_BACKGROUND allow >/dev/null 2>&1;"
             + "cmd appops set com.poc.gctune START_FOREGROUND allow >/dev/null 2>&1;"
+            + "cmd appops set com.poc.gctune MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1;"
             // Auto-start unified uid 1000 daemon (nav bar assist and/or APK interceptor) in a single ART VM
             // First kill any legacy standalone ApkInterceptDaemon left over from older versions.
             + "pkill -f com.poc.gctune.ApkInterceptDaemon >/dev/null 2>&1;"
@@ -4790,8 +4791,11 @@ public class Main extends ComponentActivity {
         if (!actPng.exists() || !actWebp.exists()) imgActive = false;
         if (xml == null && !imgActive) return null;
 
-        File dir = new File(Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        File dir = getExternalFilesDir(null);
+        if (dir == null) {
+            dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        }
         dir.mkdirs();
         File zipFile = new File(dir, "settings_theme.zip");
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
@@ -4837,6 +4841,8 @@ public class Main extends ComponentActivity {
                 }
             }
         }
+        //noinspection ResultOfMethodCallIgnored
+        zipFile.setReadable(true, false);
         return zipFile.getAbsolutePath();
     }
 
@@ -5481,8 +5487,11 @@ public class Main extends ComponentActivity {
         }
         sb.append("</vivo_theme_values>\n");
 
-        File dir = new File(Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        File dir = getExternalFilesDir(null);
+        if (dir == null) {
+            dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), STAGE_DIR);
+        }
         dir.mkdirs();
         File zipFile = new File(dir, "theme_" + pkg + ".zip");
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
@@ -5490,6 +5499,8 @@ public class Main extends ComponentActivity {
             zos.write(sb.toString().getBytes("UTF-8"));
             zos.closeEntry();
         }
+        //noinspection ResultOfMethodCallIgnored
+        zipFile.setReadable(true, false);
         return zipFile.getAbsolutePath();
     }
 
@@ -7293,9 +7304,12 @@ public class Main extends ComponentActivity {
             try {
                 Settings.Global.putInt(cr, "system_navigation_wake_up_switch", 0);
             } catch (Throwable ignored) {}
-            java.io.File stage = new java.io.File(
-                    android.os.Environment.getExternalStoragePublicDirectory(
-                            android.os.Environment.DIRECTORY_DOWNLOADS), ".gct_nav.dex");
+            java.io.File navDir = getExternalFilesDir(null);
+            if (navDir == null) {
+                navDir = android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOWNLOADS);
+            }
+            java.io.File stage = new java.io.File(navDir, ".gct_nav.dex");
             try (java.io.InputStream in = getAssets().open("nav_assist.dex");
                  java.io.FileOutputStream fos = new java.io.FileOutputStream(stage)) {
                 byte[] buf = new byte[4096];
