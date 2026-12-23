@@ -300,4 +300,9 @@
     <string name="misc_flag_folder_blur">桌面文件夹模糊样式</string>
     <string name="misc_restart_launcher">重启桌面</string>
     <string name="misc_restart_sysui">重启 SystemUI</string>
+    <string name="settings_auto_update_title">自动检查更新</string>
+    <string name="settings_auto_update_sub">自动检测 GitHub 新版本</string>
+    <string name="settings_check_update_title">检查更新</string>
+    <string name="settings_check_update_sub">查询 GitHub Releases</string>
+    <string name="settings_install_update_fmt">更新到 v%1$s</string>
 </resources>

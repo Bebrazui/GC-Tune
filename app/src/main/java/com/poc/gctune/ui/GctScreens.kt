@@ -137,6 +137,10 @@ class MainUiState {
     var timeoutSec by mutableIntStateOf(60)
     var versionName by mutableStateOf("")
     var currentLang by mutableStateOf("")
+    var autoUpdateCheck by mutableStateOf(true)
+    var updateAvailable by mutableStateOf("")
+    var updateStatus by mutableStateOf("")
+    var updateBusy by mutableStateOf(false)
 }
 
 interface SetupCallbacks {
@@ -168,6 +172,9 @@ interface MainShellCallbacks {
     fun onRerunSetup()
     fun onSelectLanguage(langCode: String)
     fun onExportLogs()
+    fun onToggleAutoUpdate(enabled: Boolean)
+    fun onCheckUpdates()
+    fun onInstallUpdate()
 }
 
 object ComposeHosts {
@@ -1164,43 +1171,65 @@ private fun AppSettingsTab(
                 onCheckedChange = { callbacks.onToggleRequireGame(it) },
             )
             SettingsSwitchItem(
-                shape = segmentedCardShape(1, 2),
+                shape = segmentedCardShape(1, 3),
                 icon = Icons.Rounded.Memory,
                 title = stringResource(R.string.settings_daemon_title),
                 subtitle = stringResource(R.string.settings_daemon_sub),
                 checked = state.daemonOn,
                 onCheckedChange = { callbacks.onToggleDaemon(it) },
             )
+            SettingsSwitchItem(
+                shape = segmentedCardShape(2, 3),
+                icon = Icons.Rounded.Refresh,
+                title = stringResource(R.string.settings_auto_update_title),
+                subtitle = stringResource(R.string.settings_auto_update_sub),
+                checked = state.autoUpdateCheck,
+                onCheckedChange = { callbacks.onToggleAutoUpdate(it) },
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             SettingsActionItem(
-                shape = segmentedCardShape(0, 4),
+                shape = segmentedCardShape(0, 5),
                 icon = Icons.Rounded.Language,
                 title = stringResource(R.string.settings_lang_title),
                 subtitle = activeLangName,
                 onClick = { showLangDialog = true },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(1, 4),
+                shape = segmentedCardShape(1, 5),
                 icon = Icons.Rounded.SportsEsports,
                 title = stringResource(R.string.settings_supported_games),
                 subtitle = stringResource(R.string.settings_supported_games_sub),
                 onClick = { callbacks.onOpenGameList() },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(2, 4),
+                shape = segmentedCardShape(2, 5),
                 icon = Icons.Rounded.Refresh,
                 title = stringResource(R.string.settings_rerun_setup),
                 subtitle = stringResource(R.string.settings_rerun_setup_sub),
                 onClick = { callbacks.onRerunSetup() },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(3, 4),
+                shape = segmentedCardShape(3, 5),
                 icon = Icons.Rounded.BugReport,
                 title = stringResource(R.string.settings_export_logs),
                 subtitle = stringResource(R.string.settings_export_logs_sub),
                 onClick = { callbacks.onExportLogs() },
+            )
+            SettingsActionItem(
+                shape = segmentedCardShape(4, 5),
+                icon = Icons.Rounded.Refresh,
+                title = if (state.updateAvailable.isNotEmpty()) {
+                    stringResource(R.string.settings_install_update_fmt, state.updateAvailable)
+                } else {
+                    stringResource(R.string.settings_check_update_title)
+                },
+                subtitle = state.updateStatus.ifEmpty { stringResource(R.string.settings_check_update_sub) },
+                onClick = {
+                    if (state.updateAvailable.isNotEmpty()) callbacks.onInstallUpdate()
+                    else callbacks.onCheckUpdates()
+                },
             )
         }
 

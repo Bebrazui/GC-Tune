@@ -300,4 +300,9 @@
     <string name="misc_flag_folder_blur">Стиль блюра папок</string>
     <string name="misc_restart_launcher">Рестарт лаунчера</string>
     <string name="misc_restart_sysui">Рестарт SystemUI</string>
+    <string name="settings_auto_update_title">Проверять обновления</string>
+    <string name="settings_auto_update_sub">Автоматическая проверка новых релизов на GitHub</string>
+    <string name="settings_check_update_title">Проверить обновления</string>
+    <string name="settings_check_update_sub">Запрос к GitHub Releases</string>
+    <string name="settings_install_update_fmt">Обновить до v%1$s</string>
 </resources>

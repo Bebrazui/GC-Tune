@@ -300,4 +300,9 @@
     <string name="misc_flag_folder_blur">Launcher folder blur style</string>
     <string name="misc_restart_launcher">Restart launcher</string>
     <string name="misc_restart_sysui">Restart SystemUI</string>
+    <string name="settings_auto_update_title">Check for updates</string>
+    <string name="settings_auto_update_sub">Automatically check GitHub for new releases</string>
+    <string name="settings_check_update_title">Check for updates</string>
+    <string name="settings_check_update_sub">Query GitHub Releases</string>
+    <string name="settings_install_update_fmt">Update to v%1$s</string>
 </resources>

@@ -1507,9 +1507,84 @@ public class Main extends ComponentActivity {
             public void onExportLogs() {
                 exportDiagLogs();
             }
+
+            @Override
+            public void onToggleAutoUpdate(boolean enabled) {
+                AppUpdater.setAutoCheckEnabled(Main.this, enabled);
+                mainUiState.setAutoUpdateCheck(enabled);
+                if (enabled) checkAppUpdates(false);
+            }
+
+            @Override
+            public void onCheckUpdates() {
+                checkAppUpdates(true);
+            }
+
+            @Override
+            public void onInstallUpdate() {
+                if (pendingUpdate == null) {
+                    checkAppUpdates(true);
+                    return;
+                }
+                mainUiState.setUpdateBusy(true);
+                mainUiState.setUpdateStatus("Скачиваю обновление…");
+                AppUpdater.downloadAndInstall(Main.this, pendingUpdate, new AppUpdater.DownloadCallback() {
+                    @Override
+                    public void onDone(File apkOrNull, String error) {
+                        if (mainUiState != null) {
+                            mainUiState.setUpdateBusy(false);
+                            if (error != null) {
+                                mainUiState.setUpdateStatus("Ошибка загрузки: " + error);
+                                toast("Не удалось скачать обновление");
+                            } else {
+                                mainUiState.setUpdateStatus("Готово к установке");
+                            }
+                        }
+                    }
+                });
+            }
         });
+        mainUiState.setAutoUpdateCheck(AppUpdater.isAutoCheckEnabled(this));
         renderLog();
         refreshCompatAsync();
+        if (AppUpdater.shouldAutoCheckNow(this)) {
+            checkAppUpdates(false);
+        }
+    }
+
+    private AppUpdater.ReleaseInfo pendingUpdate;
+
+    private void checkAppUpdates(final boolean manual) {
+        if (mainUiState != null) {
+            mainUiState.setUpdateBusy(true);
+            if (manual) mainUiState.setUpdateStatus("Проверяю…");
+        }
+        AppUpdater.checkAsync(this, new AppUpdater.CheckCallback() {
+            @Override
+            public void onResult(AppUpdater.ReleaseInfo info, String error) {
+                if (mainUiState != null) mainUiState.setUpdateBusy(false);
+                if (error != null) {
+                    if (mainUiState != null && manual) mainUiState.setUpdateStatus("Ошибка проверки: " + error);
+                    if (manual) toast("Не удалось проверить обновления");
+                    return;
+                }
+                if (info != null) {
+                    pendingUpdate = info;
+                    if (mainUiState != null) {
+                        mainUiState.setUpdateAvailable(info.version);
+                        mainUiState.setUpdateStatus("Доступна версия " + info.version);
+                    }
+                    toast("Доступно обновление v" + info.version);
+                } else {
+                    pendingUpdate = null;
+                    if (mainUiState != null) {
+                        mainUiState.setUpdateAvailable("");
+                        if (manual) mainUiState.setUpdateStatus("Установлена последняя версия");
+                    }
+                    if (manual) toast("Обновлений нет");
+                }
+            }
+        });
     }
 
     private void runCompatProbe() {

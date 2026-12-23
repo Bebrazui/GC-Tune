@@ -300,4 +300,9 @@
     <string name="misc_flag_folder_blur">Kiểu làm mờ thư mục</string>
     <string name="misc_restart_launcher">Khởi động lại launcher</string>
     <string name="misc_restart_sysui">Khởi động lại SystemUI</string>
+    <string name="settings_auto_update_title">Kiểm tra cập nhật</string>
+    <string name="settings_auto_update_sub">Tự động kiểm tra bản phát hành mới trên GitHub</string>
+    <string name="settings_check_update_title">Kiểm tra cập nhật</string>
+    <string name="settings_check_update_sub">Truy vấn GitHub Releases</string>
+    <string name="settings_install_update_fmt">Cập nhật lên v%1$s</string>
 </resources>
