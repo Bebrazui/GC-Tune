@@ -365,8 +365,9 @@ public final class ApkInstallerBackend {
             String path = singleQuote(apk.getAbsolutePath());
             String name = singleQuote(apk.getName());
             long size = apk.length();
-            sb.append("w=$(pm install-write -S ").append(size)
-                    .append(' ').append("$sid ").append(name).append(" - < ").append(path).append(" 2>&1); ");
+            // Pipe (cat |) is required: stdin redirect (<) on FUSE/sdcardfs fails Binder transaction (2147483646)
+            sb.append("w=$(cat ").append(path).append(" | pm install-write -S ").append(size)
+                    .append(' ').append("$sid ").append(name).append(" - 2>&1); ");
             sb.append("if [ $? -ne 0 ]; then echo \"WRITE_FAIL:$w\"; pm install-abandon $sid >/dev/null 2>&1; exit 2; fi; ");
         }
 
