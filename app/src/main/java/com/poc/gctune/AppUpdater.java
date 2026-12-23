@@ -68,10 +68,23 @@ public final class AppUpdater {
     }
 
     public static boolean shouldAutoCheckNow(Context ctx) {
+        cleanupDownloadedApk(ctx);
         if (!isAutoCheckEnabled(ctx)) return false;
         long last = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getLong(PREF_LAST_CHECK, 0L);
         return (System.currentTimeMillis() - last) >= CHECK_INTERVAL_MS;
+    }
+
+    public static void cleanupDownloadedApk(Context ctx) {
+        try {
+            File dir = ctx.getExternalFilesDir(null);
+            if (dir == null) return;
+            for (String n : new String[]{"gctune_update.apk", "gctune_update.apk.part"}) {
+                File f = new File(dir, n);
+                if (f.exists()) //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static String currentVersion(Context ctx) {

@@ -340,6 +340,7 @@ public class ApkInstallerActivity extends ComponentActivity {
                 uiState.setStatusError(false);
                 uiState.setStatusText(getString(R.string.apk_install_ok));
                 ApkInstallerBackend.clearStage(this);
+                clearInbox();
             } else if (!ok) {
                 uiState.setStatusError(true);
                 uiState.setStatusText(getString(R.string.console_failed));
@@ -371,6 +372,21 @@ public class ApkInstallerActivity extends ComponentActivity {
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(launch);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void clearInbox() {
+        try {
+            java.io.File dir = getExternalFilesDir("apk_inbox");
+            if (dir == null || !dir.isDirectory()) return;
+            java.io.File[] files = dir.listFiles();
+            if (files == null) return;
+            for (java.io.File f : files) {
+                if (f.getName().startsWith("incoming")) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
             }
         } catch (Throwable ignored) {}
     }
