@@ -58,10 +58,11 @@ static String buildSettingsDeployCommand(String stagedZip, String settingsAction
                 + "fi; "
                 + "if [ ! -s \"$SRC\" ]; then echo DEPLOY_FAIL; echo SRC_MISSING; exit 1; fi; "
                 + "TMP=/data/bbkcore/theme/com.android.settings.tmp; "
-                + "rm -f \"$TMP\" "
-                + "&& cp \"$SRC\" \"$TMP\" "
-                + "&& chmod 644 \"$TMP\" "
-                + "&& test -s \"$TMP\" "
+                + "rm -f \"$TMP\"; "
+                + "{ cp \"$SRC\" \"$TMP\" 2>&1 || cat \"$SRC\" > \"$TMP\" 2>&1; }; "
+                + "if [ ! -s \"$TMP\" ]; then cat \"$SRC\" > \"$TMP\" 2>&1; fi; "
+                + "if [ ! -s \"$TMP\" ]; then echo DEPLOY_FAIL; echo SRC_LS=$(ls -l \"$SRC\" 2>&1); echo TMP_LS=$(ls -l \"$TMP\" 2>&1); rm -f \"$TMP\"; exit 1; fi; "
+                + "chmod 644 \"$TMP\" "
                 + "&& mv -f \"$TMP\" /data/bbkcore/theme/com.android.settings "
                 + "&& { rm -f \"$SRC\"; am force-stop com.android.settings 2>/dev/null; sleep 0.3; "
                 + "am start -a " + settingsAction + " >/dev/null 2>&1; echo " + marker + "; } "
@@ -85,16 +86,68 @@ static String buildPackageDeployCommand(String pkg, String stagedZip, String mar
                 + "fi; "
                 + "if [ ! -s \"$SRC\" ]; then echo DEPLOY_FAIL; echo SRC_MISSING; exit 1; fi; "
                 + "TMP='" + target + ".tmp'; "
-                + "rm -f \"$TMP\" "
-                + "&& cp \"$SRC\" \"$TMP\" "
-                + "&& chmod 644 \"$TMP\" "
-                + "&& test -s \"$TMP\" "
+                + "rm -f \"$TMP\"; "
+                + "{ cp \"$SRC\" \"$TMP\" 2>&1 || cat \"$SRC\" > \"$TMP\" 2>&1; }; "
+                + "if [ ! -s \"$TMP\" ]; then cat \"$SRC\" > \"$TMP\" 2>&1; fi; "
+                + "if [ ! -s \"$TMP\" ]; then echo DEPLOY_FAIL; echo SRC_LS=$(ls -l \"$SRC\" 2>&1); echo TMP_LS=$(ls -l \"$TMP\" 2>&1); rm -f \"$TMP\"; exit 1; fi; "
+                + "chmod 644 \"$TMP\" "
                 + "&& mv -f \"$TMP\" '" + target + "' "
                 + "&& { rm -f \"$SRC\"; " + reload + "; echo " + marker + "; } "
                 + "|| { rm -f \"$TMP\"; echo DEPLOY_FAIL; }";
     }
 
-/**
+    /** Best-effort command to revert overlays, font backups, daemon, assistant and GameCube flags. */
+    static String buildResetAllChangesCommand(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        // 1. Revert enabled modules (best-effort)
+        try {
+            java.util.List<ModuleManager.ModuleInfo> mods = ModuleManager.listModules(ctx);
+            for (ModuleManager.ModuleInfo m : mods) {
+                if (m.enabled && m.revertCode != null && !m.revertCode.trim().isEmpty()) {
+                    sb.append(m.revertCode.trim()).append("; ");
+                }
+            }
+        } catch (Throwable ignored) {}
+        // 2. Restore font backups if present
+        sb.append("for b in /data/vfonts/*.gctune-*.bak; do ");
+        sb.append("[ -f \"$b\" ] || continue; ");
+        sb.append("orig=\"${b%%.gctune-*}\"; ");
+        sb.append("[ -n \"$orig\" ] && cp -p \"$b\" \"$orig\" >/dev/null 2>&1 && rm -f \"$b\"; done; ");
+        // 3. Disable custom APK installer & stop daemons
+        sb.append("pkill -f NavAssistDaemon >/dev/null 2>&1; ");
+        sb.append("pkill -f ApkInterceptDaemon >/dev/null 2>&1; ");
+        sb.append("gp=$(cat /data/bbkcore/theme/.gctw.pid 2>/dev/null); ");
+        sb.append("case $gp in ''|*[!0-9]*) ;; *) kill $gp 2>/dev/null ;; esac; ");
+        // 4. Remove GC Tune overlays & state files
+        sb.append("rm -f /data/bbkcore/theme/com.android.settings /data/bbkcore/theme/com.android.settings.tmp ");
+        sb.append("/data/bbkcore/theme/com.android.systemui /data/bbkcore/theme/com.android.systemui.tmp ");
+        sb.append("/data/bbkcore/theme/com.bbk.launcher2 /data/bbkcore/theme/com.bbk.launcher2.tmp ");
+        sb.append("/data/bbkcore/theme/android /data/bbkcore/theme/android.tmp ");
+        sb.append("/data/bbkcore/theme/com.vivo.upslide /data/bbkcore/theme/com.vivo.upslide.tmp ");
+        sb.append("/data/bbkcore/theme/.gct_nav.on /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_nav.target /data/bbkcore/theme/.gct_nav.log ");
+        sb.append("/data/bbkcore/theme/.gct_apk.on /data/bbkcore/theme/.gct_apk.pid ");
+        sb.append("/data/bbkcore/theme/.gctw.pid /data/bbkcore/theme/.gctw.sh /data/bbkcore/theme/.gctw.last ");
+        sb.append("/data/bbkcore/theme/nav_assist.dex; ");
+        // 5. Restore stock assistant & BlueLM/Jovi packages
+        sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT >/dev/null 2>&1; ");
+        sb.append("settings put global system_navigation_wake_up_switch 1 >/dev/null 2>&1; ");
+        sb.append("for p in com.vivo.ai.copilot com.vivo.ai.copilot.shortcut.component com.vivo.ai.gptagent com.vivo.agent com.vivo.assistant com.vivo.launchercopilot com.vivo.voicewakeup com.vivo.voicerecognition; do ");
+        sb.append("pm enable \"$p\" >/dev/null 2>&1; done; ");
+        // 6. Restore Game Cube updater component & appops
+        sb.append("pm enable com.vivo.gamecube/com.vivo.upgradelibrary.common.upgrademode.install.silenttiming.MyPackageInstallReceiver >/dev/null 2>&1; ");
+        sb.append("cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES default >/dev/null 2>&1; ");
+        // 7. Clear pending channel settings
+        sb.append("settings delete secure gc_tune_cmd >/dev/null 2>&1; ");
+        sb.append("settings delete system gc_tune_ack >/dev/null 2>&1; ");
+        // 8. Reload affected UI packages
+        sb.append("am force-stop com.android.settings >/dev/null 2>&1; ");
+        sb.append("am force-stop com.bbk.launcher2 >/dev/null 2>&1; ");
+        sb.append("am crash com.android.systemui >/dev/null 2>&1; ");
+        sb.append("echo GCTUNE_RESET_DONE");
+        return sb.toString();
+    }
+
+    /**
      * Resolves the real About-card drawable(s) inside the installed Settings APK.
      * Resource names differ between OriginOS versions (e.g. about_phone_origin_os_img
      * on older ROMs, about_phone_origin_os_rom16 on OriginOS 6), and aapt2 shortens

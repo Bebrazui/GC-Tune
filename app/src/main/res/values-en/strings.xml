@@ -20,6 +20,17 @@
     <string name="setup_continue">Open app</string>
     <string name="setup_skip">Skip</string>
 
+    <string name="update_card_title_fmt">v%1$s available</string>
+    <string name="update_card_sub">Tap to download and install</string>
+    <string name="update_card_btn">Update</string>
+
+    <string name="settings_reset_all_title">Reset all changes</string>
+    <string name="settings_reset_all_sub">Revert modules, overlays, fonts, assistant and daemons</string>
+    <string name="settings_reset_all_confirm">This reverts enabled modules, removes overlays and daemon files, restores font backups, stock assistant and Game Cube updater flags. Third-party APKs and manual console commands are not reverted.</string>
+    <string name="settings_reset_all_btn">Reset</string>
+    <string name="settings_reset_all_started">Reset started — open Game Cube sidebar if needed</string>
+    <string name="settings_reset_all_need_channel">Add GC Tune to the Game Cube game list</string>
+
     <string name="apk_hint_corrupt">The file is incomplete or corrupted. Try opening the APK again.</string>
     <string name="apk_hint_signature">A version with a different signature is installed. Uninstall the old app first.</string>
     <string name="apk_hint_downgrade">A newer version is installed. Enable downgrade in the installer settings.</string>

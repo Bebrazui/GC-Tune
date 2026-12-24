@@ -20,6 +20,17 @@
     <string name="setup_continue">进入应用</string>
     <string name="setup_skip">跳过</string>
 
+    <string name="update_card_title_fmt">有新版本 v%1$s</string>
+    <string name="update_card_sub">点击下载并安装</string>
+    <string name="update_card_btn">更新</string>
+
+    <string name="settings_reset_all_title">还原所有更改</string>
+    <string name="settings_reset_all_sub">回滚模块、覆盖层、字体、助手和守护进程</string>
+    <string name="settings_reset_all_confirm">将回滚已启用的模块、删除覆盖层和守护进程文件、还原字体备份、恢复默认助手及游戏魔盒更新设置。已安装的第三方 APK 和手动控制台命令不会回滚。</string>
+    <string name="settings_reset_all_btn">还原</string>
+    <string name="settings_reset_all_started">已开始还原 — 如有需要请拉出游戏侧边栏</string>
+    <string name="settings_reset_all_need_channel">请先将 GC Tune 添加到游戏魔盒游戏列表</string>
+
     <string name="apk_hint_corrupt">文件不完整或已损坏，请重新打开 APK。</string>
     <string name="apk_hint_signature">已安装不同签名的版本，请先卸载旧应用。</string>
     <string name="apk_hint_downgrade">已安装更新版本，请在安装器设置中开启允许降级。</string>

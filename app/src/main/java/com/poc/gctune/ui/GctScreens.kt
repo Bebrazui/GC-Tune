@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -70,6 +71,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -141,6 +143,7 @@ class MainUiState {
     var updateAvailable by mutableStateOf("")
     var updateStatus by mutableStateOf("")
     var updateBusy by mutableStateOf(false)
+    var updateBannerDismissed by mutableStateOf(false)
 }
 
 interface SetupCallbacks {
@@ -175,6 +178,7 @@ interface MainShellCallbacks {
     fun onToggleAutoUpdate(enabled: Boolean)
     fun onCheckUpdates()
     fun onInstallUpdate()
+    fun onResetAllChanges()
 }
 
 object ComposeHosts {
@@ -482,6 +486,92 @@ private fun MainShellScreen(
                     0 -> ConsoleTab(state = state, callbacks = callbacks)
                     1 -> CustomizeHubTab(callbacks = callbacks)
                     else -> AppSettingsTab(state = state, callbacks = callbacks)
+                }
+            }
+
+            // Compact ease-out bottom card when a newer release is available
+            androidx.compose.animation.AnimatedVisibility(
+                visible = state.updateAvailable.isNotEmpty() && !state.updateBannerDismissed,
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = androidx.compose.animation.core.tween(
+                        durationMillis = 280,
+                        easing = androidx.compose.animation.core.LinearOutSlowInEasing,
+                    ),
+                ) { it } + fadeIn(
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+                ),
+                exit = androidx.compose.animation.slideOutVertically(
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 200),
+                ) { it } + fadeOut(
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 150),
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = cs.primaryContainer,
+                    contentColor = cs.onPrimaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.update_card_title_fmt, state.updateAvailable),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = state.updateStatus.ifEmpty { stringResource(R.string.update_card_sub) },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onPrimaryContainer.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { callbacks.onInstallUpdate() },
+                            enabled = !state.updateBusy,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
+                            ),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.update_card_btn),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                            )
+                        }
+                        IconButton(
+                            onClick = { state.updateBannerDismissed = true },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = cs.onPrimaryContainer.copy(alpha = 0.75f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1076,6 +1166,7 @@ private fun AppSettingsTab(
     val cs = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
     var showLangDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
     val activeLangName = APP_LANGUAGES.firstOrNull { it.code == state.currentLang }?.nativeName
         ?: stringResource(R.string.settings_lang_auto)
 
@@ -1204,21 +1295,21 @@ private fun AppSettingsTab(
                 onClick = { callbacks.onOpenGameList() },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(2, 5),
+                shape = segmentedCardShape(2, 6),
                 icon = Icons.Rounded.Refresh,
                 title = stringResource(R.string.settings_rerun_setup),
                 subtitle = stringResource(R.string.settings_rerun_setup_sub),
                 onClick = { callbacks.onRerunSetup() },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(3, 5),
+                shape = segmentedCardShape(3, 6),
                 icon = Icons.Rounded.BugReport,
                 title = stringResource(R.string.settings_export_logs),
                 subtitle = stringResource(R.string.settings_export_logs_sub),
                 onClick = { callbacks.onExportLogs() },
             )
             SettingsActionItem(
-                shape = segmentedCardShape(4, 5),
+                shape = segmentedCardShape(4, 6),
                 icon = Icons.Rounded.Refresh,
                 title = if (state.updateAvailable.isNotEmpty()) {
                     stringResource(R.string.settings_install_update_fmt, state.updateAvailable)
@@ -1229,6 +1320,36 @@ private fun AppSettingsTab(
                 onClick = {
                     if (state.updateAvailable.isNotEmpty()) callbacks.onInstallUpdate()
                     else callbacks.onCheckUpdates()
+                },
+            )
+            SettingsActionItem(
+                shape = segmentedCardShape(5, 6),
+                icon = Icons.Rounded.Refresh,
+                title = stringResource(R.string.settings_reset_all_title),
+                subtitle = stringResource(R.string.settings_reset_all_sub),
+                onClick = { showResetDialog = true },
+            )
+        }
+
+        if (showResetDialog) {
+            AlertDialog(
+                onDismissRequest = { showResetDialog = false },
+                title = { Text(stringResource(R.string.settings_reset_all_title)) },
+                text = { Text(stringResource(R.string.settings_reset_all_confirm)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showResetDialog = false
+                            callbacks.onResetAllChanges()
+                        },
+                    ) {
+                        Text(stringResource(R.string.settings_reset_all_btn))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetDialog = false }) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
                 },
             )
         }

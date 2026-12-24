@@ -1511,6 +1511,20 @@ public class Main extends ComponentActivity {
                     }
                 });
             }
+
+            @Override
+            public void onResetAllChanges() {
+                String cmd = MainDeployHelper.buildResetAllChangesCommand(Main.this);
+                prefs.edit()
+                        .remove("nav_assist_label")
+                        .putBoolean("nav_assist_on", false)
+                        .apply();
+                if (apply(cmd)) {
+                    toast(getString(R.string.settings_reset_all_started));
+                } else {
+                    toast(getString(R.string.settings_reset_all_need_channel));
+                }
+            }
         });
         mainUiState.setAutoUpdateCheck(AppUpdater.isAutoCheckEnabled(this));
         renderLog();
@@ -1539,6 +1553,7 @@ public class Main extends ComponentActivity {
                 if (info != null) {
                     pendingUpdate = info;
                     if (mainUiState != null) {
+                        mainUiState.setUpdateBannerDismissed(false);
                         mainUiState.setUpdateAvailable(info.version);
                         mainUiState.setUpdateStatus("Доступна версия " + info.version);
                     }

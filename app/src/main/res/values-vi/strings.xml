@@ -20,6 +20,17 @@
     <string name="setup_continue">Vào ứng dụng</string>
     <string name="setup_skip">Bỏ qua</string>
 
+    <string name="update_card_title_fmt">Đã có v%1$s</string>
+    <string name="update_card_sub">Nhấn để tải xuống và cài đặt</string>
+    <string name="update_card_btn">Cập nhật</string>
+
+    <string name="settings_reset_all_title">Đặt lại mọi thay đổi</string>
+    <string name="settings_reset_all_sub">Hoàn tác module, overlay, font, trợ lý và daemon</string>
+    <string name="settings_reset_all_confirm">Thao tác này sẽ hoàn tác các module đang bật, xóa overlay và tệp daemon, khôi phục bản sao lưu font, trợ lý gốc và cập nhật Game Cube. APK bên thứ ba và lệnh console thủ công sẽ không bị hoàn tác.</string>
+    <string name="settings_reset_all_btn">Đặt lại</string>
+    <string name="settings_reset_all_started">Đã bắt đầu đặt lại — mở thanh bên Game Cube nếu cần</string>
+    <string name="settings_reset_all_need_channel">Hãy thêm GC Tune vào danh sách game của Game Cube</string>
+
     <string name="apk_hint_corrupt">Tệp chưa hoàn chỉnh hoặc bị hỏng. Hãy mở lại APK.</string>
     <string name="apk_hint_signature">Đã cài phiên bản khác chữ ký. Hãy gỡ bản cũ trước.</string>
     <string name="apk_hint_downgrade">Đã cài phiên bản mới hơn. Bật cho phép hạ cấp trong cài đặt trình cài đặt.</string>

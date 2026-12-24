@@ -20,6 +20,17 @@
     <string name="setup_continue">Перейти в приложение</string>
     <string name="setup_skip">Пропустить</string>
 
+    <string name="update_card_title_fmt">Доступна v%1$s</string>
+    <string name="update_card_sub">Нажмите, чтобы скачать и установить</string>
+    <string name="update_card_btn">Обновить</string>
+
+    <string name="settings_reset_all_title">Сбросить все изменения</string>
+    <string name="settings_reset_all_sub">Откатить модули, оверлеи, шрифты, ассистента и демонов</string>
+    <string name="settings_reset_all_confirm">Будут откачены включённые модули, удалены оверлеи и файлы демонов, возвращены бэкапы шрифтов, стоковый ассистент и автообновление Game Cube. Сторонние APK и ручные команды из консоли не затрагиваются.</string>
+    <string name="settings_reset_all_btn">Сбросить</string>
+    <string name="settings_reset_all_started">Сброс запущен — откройте шторку Game Cube при необходимости</string>
+    <string name="settings_reset_all_need_channel">Добавьте GC Tune в список игр Game Cube</string>
+
     <string name="apk_hint_corrupt">Файл скопировался не полностью или повреждён. Попробуйте открыть APK ещё раз.</string>
     <string name="apk_hint_signature">Установлена версия с другой подписью. Сначала удалите старое приложение.</string>
     <string name="apk_hint_downgrade">Установлена более новая версия. Включите разрешение отката в настройках установщика.</string>

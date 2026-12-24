@@ -69,10 +69,7 @@ public final class AppUpdater {
 
     public static boolean shouldAutoCheckNow(Context ctx) {
         cleanupDownloadedApk(ctx);
-        if (!isAutoCheckEnabled(ctx)) return false;
-        long last = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getLong(PREF_LAST_CHECK, 0L);
-        return (System.currentTimeMillis() - last) >= CHECK_INTERVAL_MS;
+        return isAutoCheckEnabled(ctx);
     }
 
     public static void cleanupDownloadedApk(Context ctx) {

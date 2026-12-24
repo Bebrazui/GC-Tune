@@ -319,7 +319,9 @@ object DeviceCompat {
             }
         }
 
-        val primaryBlocker = blockers.firstOrNull { it.critical }
+        val primaryBlocker = blockers.firstOrNull {
+            it.critical && !(it == CompatBlocker.NO_WRITE_SECURE && lastVerifiedMs == 0L)
+        }
             ?: blockers.firstOrNull { it == CompatBlocker.DAEMON_SLEEPING && !daemonAlive }
             ?: blockers.firstOrNull()
 
