@@ -186,7 +186,7 @@ public class Main extends ComponentActivity {
             + "cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES deny >/dev/null 2>&1;"
             // Auto-start unified uid 1000 daemon (nav bar assist and/or APK interceptor) in a single ART VM
             // First kill any legacy standalone ApkInterceptDaemon left over from older versions.
-            + "pkill -f com.poc.gctune.ApkInterceptDaemon >/dev/null 2>&1;"
+            + "pkill -f \"[c]om.poc.gctune.ApkInterceptDaemon\" >/dev/null 2>&1;"
             + "if [ -f /data/bbkcore/theme/nav_assist.dex ]&&([ -f /data/bbkcore/theme/.gct_nav.on ]||[ -f /data/bbkcore/theme/.gct_apk.on ]);then "
             + "np=$(cat /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_apk.pid 2>/dev/null|head -n 1);"
             + "if [ -z \"$np\" ]||! grep -q NavAssist /proc/$np/cmdline 2>/dev/null;then "

@@ -224,12 +224,12 @@ public final class ModuleManager {
     public static void ensureBundledModules(Context ctx) {
         SharedPreferences sp = prefs(ctx);
         int ver = sp.getInt("bundled_debloat_ver", 0);
-        if (ver >= 3) return;
+        if (ver >= 4) return;
         try {
             if (!isInstalled(ctx, "cn_debloat") || !isEnabled(ctx, "cn_debloat")) {
                 installBundledDebloat(ctx);
             }
-            sp.edit().putInt("bundled_debloat_ver", 3).apply();
+            sp.edit().putInt("bundled_debloat_ver", 4).apply();
         } catch (Throwable ignored) {}
     }
 

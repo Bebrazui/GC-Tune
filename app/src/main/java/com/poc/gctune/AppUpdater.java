@@ -94,28 +94,69 @@ public final class AppUpdater {
     }
 
     public static boolean isNewer(String remote, String local) {
-        int[] r = parseVersion(remote);
-        int[] l = parseVersion(local);
+        return compareVersions(remote, local) > 0;
+    }
+
+    static int compareVersions(String a, String b) {
+        String[] pa = splitVersion(a);
+        String[] pb = splitVersion(b);
+        int cmp = compareNums(parseNums(pa[0]), parseNums(pb[0]));
+        if (cmp != 0) return cmp;
+        int ra = suffixRank(pa[1]);
+        int rb = suffixRank(pb[1]);
+        if (ra != rb) return Integer.compare(ra, rb);
+        if (pa[1].isEmpty()) return 0;
+        cmp = compareNums(parseNums(pa[1]), parseNums(pb[1]));
+        if (cmp != 0) return cmp;
+        return pa[1].compareToIgnoreCase(pb[1]);
+    }
+
+    private static String[] splitVersion(String v) {
+        if (v == null) return new String[]{"0", ""};
+        String s = v.trim();
+        if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
+        int plus = s.indexOf('+');
+        if (plus >= 0) s = s.substring(0, plus);
+        int dash = s.indexOf('-');
+        if (dash >= 0) {
+            return new String[]{s.substring(0, dash), s.substring(dash + 1).trim()};
+        }
+        return new String[]{s, ""};
+    }
+
+    /** -4..-1 for pre-release, 0 for plain release, +1 for numeric/hotfix suffix (e.g. -2512). */
+    private static int suffixRank(String suf) {
+        if (suf == null || suf.isEmpty()) return 0;
+        String low = suf.toLowerCase(java.util.Locale.ROOT);
+        if (low.startsWith("alpha") || low.startsWith("dev")) return -4;
+        if (low.startsWith("beta")) return -3;
+        if (low.startsWith("pre")) return -2;
+        if (low.startsWith("rc")) return -1;
+        return 1;
+    }
+
+    private static int compareNums(int[] r, int[] l) {
         int max = Math.max(r.length, l.length);
         for (int i = 0; i < max; i++) {
             int rv = i < r.length ? r[i] : 0;
             int lv = i < l.length ? l[i] : 0;
-            if (rv != lv) return rv > lv;
+            if (rv != lv) return Integer.compare(rv, lv);
         }
-        return false;
+        return 0;
     }
 
-    private static int[] parseVersion(String v) {
-        if (v == null) return new int[]{0};
-        String s = v.trim();
-        if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
-        int dash = s.indexOf('-');
-        if (dash >= 0) s = s.substring(0, dash);
-        String[] parts = s.split("\\.");
+    private static int[] parseNums(String s) {
+        if (s == null || s.isEmpty()) return new int[0];
+        String[] parts = s.split("[._\\-]+");
         int[] out = new int[parts.length];
         for (int i = 0; i < parts.length; i++) {
+            String digits = parts[i].replaceAll("[^0-9]", "");
+            if (digits.isEmpty()) {
+                out[i] = 0;
+                continue;
+            }
             try {
-                out[i] = Integer.parseInt(parts[i].replaceAll("[^0-9]", ""));
+                out[i] = Integer.parseInt(digits);
             } catch (Throwable ignored) {
                 out[i] = 0;
             }

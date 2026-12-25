@@ -113,11 +113,11 @@ static String buildPackageDeployCommand(String pkg, String stagedZip, String mar
         sb.append("[ -f \"$b\" ] || continue; ");
         sb.append("orig=\"${b%%.gctune-*}\"; ");
         sb.append("[ -n \"$orig\" ] && cp -p \"$b\" \"$orig\" >/dev/null 2>&1 && rm -f \"$b\"; done; ");
-        // 3. Disable custom APK installer & stop daemons
-        sb.append("pkill -f NavAssistDaemon >/dev/null 2>&1; ");
-        sb.append("pkill -f ApkInterceptDaemon >/dev/null 2>&1; ");
+        // 3. Disable custom APK installer & stop daemons (bracket trick avoids pkill -f self-kill)
+        sb.append("pkill -f '[N]avAssistDaemon' >/dev/null 2>&1; ");
+        sb.append("pkill -f '[A]pkInterceptDaemon' >/dev/null 2>&1; ");
         sb.append("gp=$(cat /data/bbkcore/theme/.gctw.pid 2>/dev/null); ");
-        sb.append("case $gp in ''|*[!0-9]*) ;; *) kill $gp 2>/dev/null ;; esac; ");
+        sb.append("case $gp in ''|*[!0-9]*) ;; *) (sleep 1; kill $gp 2>/dev/null) </dev/null >/dev/null 2>&1 & ;; esac; ");
         // 4. Remove GC Tune overlays & state files
         sb.append("rm -f /data/bbkcore/theme/com.android.settings /data/bbkcore/theme/com.android.settings.tmp ");
         sb.append("/data/bbkcore/theme/com.android.systemui /data/bbkcore/theme/com.android.systemui.tmp ");
