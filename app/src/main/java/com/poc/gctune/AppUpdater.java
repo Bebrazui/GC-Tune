@@ -27,8 +27,6 @@ public final class AppUpdater {
 
     private static final String PREFS = "gctune_m3";
     public static final String PREF_AUTO_CHECK = "auto_update_check";
-    private static final String PREF_LAST_CHECK = "last_update_check_ms";
-    private static final long CHECK_INTERVAL_MS = 30L * 60L * 1000L;
     private static final String LATEST_API = "https://api.github.com/repos/Bebrazui/GC-Tune/releases/latest";
 
     public static final class ReleaseInfo {
@@ -166,8 +164,6 @@ public final class AppUpdater {
 
     public static void checkAsync(final Context ctx, final CheckCallback cb) {
         final Context app = ctx.getApplicationContext();
-        final SharedPreferences sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        sp.edit().putLong(PREF_LAST_CHECK, System.currentTimeMillis()).apply();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -182,6 +178,10 @@ public final class AppUpdater {
                     int code = conn.getResponseCode();
                     if (code != 200) {
                         postCheck(cb, null, "HTTP " + code);
+                        return;
+                    }
+                    if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
+                        postCheck(cb, null, "insecure redirect");
                         return;
                     }
                     StringBuilder sb = new StringBuilder();
@@ -254,12 +254,22 @@ public final class AppUpdater {
                         postDownload(cb, null, "HTTP " + code);
                         return;
                     }
+                    if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
+                        postDownload(cb, null, "insecure redirect");
+                        return;
+                    }
                     try (InputStream in = conn.getInputStream();
                          FileOutputStream out = new FileOutputStream(tmp)) {
                         byte[] buf = new byte[32768];
                         int n;
                         while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                         out.flush();
+                    }
+                    if (!matchesInstalledSignature(app, tmp)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                        postDownload(cb, null, "signature mismatch");
+                        return;
                     }
                     if (!tmp.renameTo(dst)) {
                         postDownload(cb, null, "rename failed");
@@ -303,6 +313,28 @@ public final class AppUpdater {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
         } catch (Throwable ignored) {}
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean matchesInstalledSignature(Context ctx, File apk) {
+        try {
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            PackageInfo cur = pm.getPackageInfo(ctx.getPackageName(),
+                    android.content.pm.PackageManager.GET_SIGNATURES);
+            PackageInfo arch = pm.getPackageArchiveInfo(apk.getAbsolutePath(),
+                    android.content.pm.PackageManager.GET_SIGNATURES);
+            if (cur == null || arch == null) return false;
+            if (!ctx.getPackageName().equals(arch.packageName)) return false;
+            if (cur.signatures == null || arch.signatures == null
+                    || cur.signatures.length == 0 || arch.signatures.length == 0) {
+                return false;
+            }
+            return java.util.Arrays.equals(
+                    cur.signatures[0].toByteArray(),
+                    arch.signatures[0].toByteArray());
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static void postCheck(final CheckCallback cb, final ReleaseInfo info, final String err) {

@@ -295,6 +295,45 @@ static String buildSettingsThemeXml(Context ctx, android.content.SharedPreferenc
                     putZipBytes(zos, written, p + "about_phone_origin_os_img.png", pngBytes);
                     putZipBytes(zos, written, p + "about_phone_origin_os_img.webp", webpBytes);
                 }
+                // Replace stock blurred glow (*_bg) with a 1x1 transparent drawable
+                // so it doesn't bleed behind a custom banner.
+                java.util.List<String[]> bgTargets = MainDeployHelper.resolveAboutImgBgTargets(ctx);
+                if (!bgTargets.isEmpty()) {
+                    android.graphics.Bitmap blank = android.graphics.Bitmap.createBitmap(
+                            1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+                    java.io.ByteArrayOutputStream tPngOut = new java.io.ByteArrayOutputStream();
+                    blank.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, tPngOut);
+                    byte[] tPng = tPngOut.toByteArray();
+                    java.io.ByteArrayOutputStream tWebpOut = new java.io.ByteArrayOutputStream();
+                    android.graphics.Bitmap.CompressFormat tFmt = android.os.Build.VERSION.SDK_INT >= 30
+                            ? android.graphics.Bitmap.CompressFormat.WEBP_LOSSLESS
+                            : android.graphics.Bitmap.CompressFormat.WEBP;
+                    blank.compress(tFmt, 100, tWebpOut);
+                    byte[] tWebp = tWebpOut.toByteArray();
+                    blank.recycle();
+                    for (String[] t : bgTargets) {
+                        String entryName = t[0];
+                        String fullPath = t[1];
+                        String shortName = t[2];
+                        putZipBytes(zos, written, fullPath,
+                                bytesForImageExt(fullPath, tPng, tWebp, null));
+                        for (String p : prefixes) {
+                            String en = p + shortName;
+                            putZipBytes(zos, written, en,
+                                    bytesForImageExt(en, tPng, tWebp, null));
+                        }
+                        for (String ext : new String[]{".png", ".webp"}) {
+                            byte[] data = ".png".equals(ext) ? tPng : tWebp;
+                            for (String p : prefixes) {
+                                putZipBytes(zos, written, p + entryName + ext, data);
+                            }
+                        }
+                    }
+                    for (String p : prefixes) {
+                        putZipBytes(zos, written, p + "about_phone_origin_os_img_bg.png", tPng);
+                        putZipBytes(zos, written, p + "about_phone_origin_os_img_bg.webp", tWebp);
+                    }
+                }
             }
         }
         //noinspection ResultOfMethodCallIgnored

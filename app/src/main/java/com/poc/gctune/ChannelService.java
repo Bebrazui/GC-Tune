@@ -47,21 +47,39 @@ public class ChannelService extends Service {
     /** Retry delays after the first wake: 5 s, then +15 s, then +45 s. */
     private static final long[] RETRY_MS = {5000L, 15000L, 45000L};
 
-    /** Pings the local uid1000 daemon wake socket. Safe to call from any thread (incl. UI). */
+    private static volatile boolean lastWakeOk = false;
+    private static volatile long lastWakeMs = 0L;
+    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
+
+    /** Generates a per-command hex nonce to reject spoofed ACK broadcasts. */
+    public static String newNonce() {
+        byte[] b = new byte[8];
+        RNG.nextBytes(b);
+        StringBuilder sb = new StringBuilder(16);
+        for (byte x : b) sb.append(String.format("%02x", x));
+        return sb.toString();
+    }
+
+    /** Pings the local uid1000 daemon wake socket. Never blocks the UI thread. */
     public static boolean wakeSocket() {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            final boolean[] ok = {false};
-            Thread t = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    ok[0] = wakeSocketSync();
-                }
-            }, "gctune-ping");
-            t.start();
-            try { t.join(900); } catch (InterruptedException ignored) {}
-            return ok[0];
+            long now = System.currentTimeMillis();
+            if (now - lastWakeMs > 2500L) {
+                lastWakeMs = now;
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        lastWakeOk = wakeSocketSync();
+                        lastWakeMs = System.currentTimeMillis();
+                    }
+                }, "gctune-ping").start();
+            }
+            return lastWakeOk;
         }
-        return wakeSocketSync();
+        boolean ok = wakeSocketSync();
+        lastWakeOk = ok;
+        lastWakeMs = System.currentTimeMillis();
+        return ok;
     }
 
     private static boolean wakeSocketSync() {
@@ -82,6 +100,7 @@ public class ChannelService extends Service {
     private final Handler h = new Handler(Looper.getMainLooper());
 
     private int curAck;
+    private String curNonce;
     private long deadline;
     private boolean daemon;
     private volatile int bcAck = 0;
@@ -94,7 +113,12 @@ public class ChannelService extends Service {
     private final BroadcastReceiver ackRx = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            bcAck = i.getIntExtra("n", 0);
+            int n = i.getIntExtra("n", 0);
+            if (curNonce != null && !curNonce.equals(i.getStringExtra("t"))) {
+                Log.w("GCTune", "ignored ACK with bad nonce n=" + n);
+                return;
+            }
+            bcAck = n;
             bcOut = i.getStringExtra("o");
             String dbg = i.getStringExtra("e");
             if (dbg != null) {
@@ -148,11 +172,16 @@ public class ChannelService extends Service {
 
     /** Entry point from Main; layer is created inside the service. */
     public static void start(Context ctx, int ack, String layerName, long deadlineMs, boolean daemon) {
+        start(ctx, ack, layerName, deadlineMs, daemon, null);
+    }
+
+    public static void start(Context ctx, int ack, String layerName, long deadlineMs, boolean daemon, String nonce) {
         Intent i = new Intent(ctx, ChannelService.class);
         i.putExtra("ack", ack);
         i.putExtra("layer", layerName);
         i.putExtra("deadline", deadlineMs);
         i.putExtra("daemon", daemon);
+        if (nonce != null) i.putExtra("nonce", nonce);
         try {
             ctx.startForegroundService(i);
         } catch (Throwable t) {
@@ -177,6 +206,7 @@ public class ChannelService extends Service {
         }
 
         curAck = i.getIntExtra("ack", 0);
+        curNonce = i.getStringExtra("nonce");
         deadline = i.getLongExtra("deadline", System.currentTimeMillis() + 60000L);
         daemon = i.getBooleanExtra("daemon", true);
         bcAck = 0;

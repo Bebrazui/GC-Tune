@@ -27,11 +27,16 @@ public final class ModuleSessionServer {
     private ServerSocket server;
     private Thread acceptThread;
     private volatile boolean closed = false;
+    private final String token = ChannelService.newNonce();
     private final LinkedBlockingQueue<String> keyQueue = new LinkedBlockingQueue<>();
     private final Listener listener;
 
     public ModuleSessionServer(Listener listener) {
         this.listener = listener;
+    }
+
+    public String getToken() {
+        return token;
     }
 
     public int start() throws Exception {
@@ -41,16 +46,20 @@ public final class ModuleSessionServer {
             @Override
             public void run() {
                 while (!closed) {
-                    Socket s = null;
                     try {
-                        s = server.accept();
-                        handleClient(s);
+                        final Socket s = server.accept();
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    handleClient(s);
+                                } finally {
+                                    try { s.close(); } catch (Throwable ignored) {}
+                                }
+                            }
+                        }, "gct-mod-cli").start();
                     } catch (Throwable ignored) {
                         if (closed) break;
-                    } finally {
-                        if (s != null) {
-                            try { s.close(); } catch (Throwable ignored) {}
-                        }
                     }
                 }
             }
@@ -64,6 +73,8 @@ public final class ModuleSessionServer {
             s.setSoTimeout(3000);
             BufferedReader br = new BufferedReader(
                     new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+            String tok = br.readLine();
+            if (tok == null || !token.equals(tok.trim())) return;
             String first = br.readLine();
             if (first == null) return;
             if ("__CHOOSEPORT__".equals(first.trim())) {

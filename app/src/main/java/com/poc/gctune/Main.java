@@ -1254,13 +1254,14 @@ public class Main extends ComponentActivity {
                 settingsPrefix = (stagedZip == null)
                         ? "rm -f /data/bbkcore/theme/com.android.settings; "
                         : "rm -f /data/bbkcore/theme/com.android.settings "
-                        + "&& cp '" + stagedZip + "' /data/bbkcore/theme/com.android.settings "
+                        + "&& cp " + MainDeployHelper.singleQuote(stagedZip) + " /data/bbkcore/theme/com.android.settings "
                         + "&& chmod 644 /data/bbkcore/theme/com.android.settings "
-                        + "&& rm -f '" + stagedZip + "'; ";
+                        + "&& rm -f " + MainDeployHelper.singleQuote(stagedZip) + "; ";
                 settingsPrefix += "am force-stop com.android.settings >/dev/null 2>&1; ";
                 appendTermLine("- Merged com.android.settings overlay (colors + About photo + strings)");
             }
-            cmd = settingsPrefix + ModuleManager.buildToggleCommand(this, mod, enable, streamPort, touchesSettings);
+            String streamTok = moduleServer != null ? moduleServer.getToken() : null;
+            cmd = settingsPrefix + ModuleManager.buildToggleCommand(this, mod, enable, streamPort, touchesSettings, streamTok);
         } catch (Throwable t) {
             closeModuleServer();
             appendTermLine("! ERROR: " + t.getMessage());
@@ -1532,6 +1533,79 @@ public class Main extends ComponentActivity {
         if (AppUpdater.shouldAutoCheckNow(this)) {
             checkAppUpdates(false);
         }
+        maybeAutoUpdateNavDex();
+    }
+
+    private String assetNavDexSha256() {
+        try (java.io.InputStream in = getAssets().open("nav_assist.dex")) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : md.digest()) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private java.io.File stageNavDexFile() throws java.io.IOException {
+        java.io.File navDir = getExternalFilesDir(null);
+        if (navDir == null) {
+            navDir = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS);
+        }
+        if (!navDir.exists()) navDir.mkdirs();
+        java.io.File stage = new java.io.File(navDir, ".gct_nav.dex");
+        try (java.io.InputStream in = getAssets().open("nav_assist.dex");
+             java.io.FileOutputStream fos = new java.io.FileOutputStream(stage)) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+        }
+        return stage;
+    }
+
+    private void maybeAutoUpdateNavDex() {
+        if (!prefs.getBoolean("daemon_on", true)) return;
+        final String curHash = assetNavDexSha256();
+        if (curHash == null) return;
+        final String savedHash = prefs.getString("nav_dex_sha256", "");
+        if (curHash.equals(savedHash)) return;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (!ChannelService.wakeSocket()) return;
+                final java.io.File stage;
+                try {
+                    stage = stageNavDexFile();
+                } catch (Throwable ignored) {
+                    return;
+                }
+                final String qStage = MainDeployHelper.singleQuote(stage.getAbsolutePath());
+                final String cmd = "if [ -f /data/bbkcore/theme/.gct_nav.on ] || [ -f /data/bbkcore/theme/.gct_apk.on ]; then "
+                        + "pkill -f \"[N]avAssistDaemon\" >/dev/null 2>&1; sleep 0.4; "
+                        + "rm -f /data/bbkcore/theme/nav_assist.dex "
+                        + "&& cp " + qStage + " /data/bbkcore/theme/nav_assist.dex "
+                        + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
+                        + "&& rm -f " + qStage + "; "
+                        + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon "
+                        + "</dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
+                        + "echo NAV_DEX_UPDATED; "
+                        + "else rm -f " + qStage + "; echo NAV_DEX_SKIP; fi";
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (busy || isFinishing() || isDestroyed()) return;
+                        if (apply(cmd)) {
+                            prefs.edit().putString("nav_dex_sha256", curHash).apply();
+                            DiagLogger.log("NavDex", "auto-update queued sha=" + curHash.substring(0, 12));
+                        }
+                    }
+                });
+            }
+        }, "gct-nav-upd").start();
     }
 
     private AppUpdater.ReleaseInfo pendingUpdate;
@@ -4304,17 +4378,9 @@ public class Main extends ComponentActivity {
             try {
                 Settings.Global.putInt(cr, "system_navigation_wake_up_switch", 0);
             } catch (Throwable ignored) {}
-            java.io.File navDir = getExternalFilesDir(null);
-            if (navDir == null) {
-                navDir = android.os.Environment.getExternalStoragePublicDirectory(
-                        android.os.Environment.DIRECTORY_DOWNLOADS);
-            }
-            java.io.File stage = new java.io.File(navDir, ".gct_nav.dex");
-            try (java.io.InputStream in = getAssets().open("nav_assist.dex");
-                 java.io.FileOutputStream fos = new java.io.FileOutputStream(stage)) {
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            java.io.File stage;
+            try {
+                stage = stageNavDexFile();
             } catch (Throwable t) {
                 String msg = "Ошибка распаковки nav_assist.dex: " + t.getMessage();
                 if (miscUiState != null) miscUiState.setAssistStatus(msg);
@@ -4324,17 +4390,19 @@ public class Main extends ComponentActivity {
                 }
                 return;
             }
-            String cmd = "p=$(cat /data/bbkcore/theme/.gct_nav.pid 2>/dev/null); "
-                    + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; "
+            String qStage = MainDeployHelper.singleQuote(stage.getAbsolutePath());
+            String cmd = "pkill -f \"[N]avAssistDaemon\" >/dev/null 2>&1; sleep 0.4; "
                     + "rm -f /data/bbkcore/theme/nav_assist.dex "
-                    + "&& cp " + stage.getAbsolutePath() + " /data/bbkcore/theme/nav_assist.dex "
+                    + "&& cp " + qStage + " /data/bbkcore/theme/nav_assist.dex "
                     + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
                     + "&& touch /data/bbkcore/theme/.gct_nav.on "
-                    + "&& rm -f " + stage.getAbsolutePath() + "; "
+                    + "&& rm -f " + qStage + "; "
                     + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon "
                     + "</dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
                     + "sleep 0.8; cat /data/bbkcore/theme/.gct_nav.log 2>&1";
             if (apply(cmd)) {
+                String curHash = assetNavDexSha256();
+                if (curHash != null) prefs.edit().putString("nav_dex_sha256", curHash).apply();
                 if (miscUiState != null) miscUiState.setAssistStatus("Запускаю нативный перехват полоски…");
                 if (miscAssistStatus != null) {
                     miscAssistStatus.setText("Запускаю нативный перехват полоски…");
@@ -4344,8 +4412,7 @@ public class Main extends ComponentActivity {
         } else {
             String cmd = "rm -f /data/bbkcore/theme/.gct_nav.on /data/bbkcore/theme/.gct_nav.pid; "
                     + "if [ ! -f /data/bbkcore/theme/.gct_apk.on ]; then "
-                    + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
-                    + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; fi; "
+                    + "pkill -f \"[N]avAssistDaemon\" >/dev/null 2>&1; fi; "
                     + "echo NAV_OFF";
             if (apply(cmd)) {
                 if (miscUiState != null) miscUiState.setAssistStatus("Перехват полоски отключён");
@@ -4374,10 +4441,15 @@ public class Main extends ComponentActivity {
                 && !"none".equals(target)
                 && pkg != null && pkg.contains(".");
         if (isAssistantTarget) {
+            if ("com.google.android.googlequicksearchbox".equals(pkg)) {
+                sb.append("for gp in com.google.android.gms com.google.android.gsf; do ");
+                sb.append("pm list packages -d 2>/dev/null | grep -qx \"package:$gp\" && { pm enable \"$gp\" >/dev/null 2>&1 && echo GMS_ENABLED=$gp; }; done; ");
+            }
             sb.append("cmd role remove-role-holder --user 0 android.app.role.ASSISTANT ").append(pkg).append(" >/dev/null 2>&1; ");
             sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; ");
             sb.append("sleep 0.3; ");
             sb.append("cmd role add-role-holder --user 0 android.app.role.ASSISTANT ").append(pkg).append(" 2>&1; ");
+            sb.append("echo ROLE_HOLDER=$(cmd role get-role-holders --user 0 android.app.role.ASSISTANT 2>/dev/null); ");
         }
         sb.append("echo TARGET=$(cat /data/bbkcore/theme/.gct_nav.target 2>/dev/null)");
         if (!apply(sb.toString())) {
@@ -5349,13 +5421,15 @@ public class Main extends ComponentActivity {
         // contains double quotes (executeCurrentCommand strips them), and the
         // generated parts may quote freely - $( ... ) is parsed as its own
         // context inside the double-quoted layer argument.
-        String body = "b=$({ " + grantPrefix + c
-                + " echo " + RC_MARK + "$?; } 2>&1 | base64 -w 0 | head -c 8000);"
+        final String nonce = ChannelService.newNonce();
+        // Truncate command output BEFORE base64 so base64 is valid and RC_MARK is never cut off.
+        String body = "b=$({ __raw=$({ " + grantPrefix + c
+                + " } 2>&1); __r=$?; printf '%s' \"$__raw\" | head -c 5500; echo; echo " + RC_MARK + "$__r; } | base64 -w 0);"
                 + "b=${b:-Cg==};"
                 + "se=$( { settings put system " + ACK_KEY + " " + curAck + "\\|$b 2>&1; echo RC$?; } | base64 -w 0);"
                 + "se=${se:-Cg==};"
                 + "am broadcast -p " + PKG + " -a com.poc.gctune.ACK --ei n " + curAck
-                + " --es o $b --es e $se >/dev/null 2>&1";
+                + " --es t " + nonce + " --es o $b --es e $se >/dev/null 2>&1";
         boolean daemon = prefs.getBoolean("daemon_on", true);
         String payload = "x$(" + (daemon ? DAEMON_BOOT : "") + body + ")";
 
@@ -5386,7 +5460,7 @@ public class Main extends ComponentActivity {
         busy = true;
         deadline = System.currentTimeMillis() + timeoutSec * 1000L;
         // service owns the layer, the ACK receiver and the wake retries
-        ChannelService.start(this, curAck, PKG + "/" + payload, deadline, daemon);
+        ChannelService.start(this, curAck, PKG + "/" + payload, deadline, daemon, nonce);
         refreshStatus();
         return true;
     }

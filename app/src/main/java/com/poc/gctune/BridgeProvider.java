@@ -22,10 +22,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * ADB bridge: an exported ContentProvider driven ONLY from adb shell
- * (uid 2000) or root (uid 0). Every other caller is rejected by
- * {@link Binder#getCallingUid()} - no permission in the manifest can be
- * abused, because the identity check happens per transaction.
+ * Bridge ContentProvider: exported on purpose; callerAllowed() permits
+ * root (uid 0), adb shell (uid 2000), or callers holding
+ * {@link #PERMISSION_API} (com.poc.gctune.permission.UID1000_API).
+ * Identity check happens per transaction in {@link #call}.
  *
  * Protocol (all through the `content` shell tool):
  *
@@ -194,9 +194,16 @@ public class BridgeProvider extends ContentProvider {
     }
 
     private static final Pattern RC_PAT = Pattern.compile("__RC__(-?\\d+)\\s*$");
+    private static final Object HEADLESS_LOCK = new Object();
 
     /** Runs a command via the uid1000 wake socket without requiring Main Activity. */
     private Bundle execHeadless(Context ctx, String arg, int waitSec) {
+        synchronized (HEADLESS_LOCK) {
+            return execHeadlessLocked(ctx, arg, waitSec);
+        }
+    }
+
+    private Bundle execHeadlessLocked(Context ctx, String arg, int waitSec) {
         Bundle out = new Bundle();
         if (ctx == null) {
             out.putString("status", "error");
@@ -212,18 +219,20 @@ public class BridgeProvider extends ContentProvider {
         if (!c.endsWith(";") && !c.endsWith("&")) c = c + ";";
 
         final int ack = (int) (System.currentTimeMillis() & 0x3fffffff) + 100000;
-        String body = "b=$({ " + c
-                + " echo __RC__$?; } 2>&1 | base64 -w 0 | head -c 8000);"
+        final String nonce = ChannelService.newNonce();
+        // Truncate command output BEFORE base64 so base64 is valid and __RC__ is never cut off.
+        String body = "b=$({ __raw=$({ " + c
+                + " } 2>&1); __r=$?; printf '%s' \"$__raw\" | head -c 5500; echo; echo __RC__$__r; } | base64 -w 0);"
                 + "b=${b:-Cg==};"
-                + "am broadcast -a com.poc.gctune.ACK --ei n " + ack
-                + " --es o $b >/dev/null 2>&1";
+                + "am broadcast -p com.poc.gctune -a com.poc.gctune.ACK --ei n " + ack
+                + " --es t " + nonce + " --es o $b >/dev/null 2>&1";
 
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicReference<String> b64Out = new AtomicReference<>(null);
         BroadcastReceiver rx = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c2, Intent i) {
-                if (i.getIntExtra("n", 0) == ack) {
+                if (i.getIntExtra("n", 0) == ack && nonce.equals(i.getStringExtra("t"))) {
                     b64Out.set(i.getStringExtra("o"));
                     latch.countDown();
                 }

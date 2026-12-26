@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.poc.gctune"
-    android:versionCode="41"
-    android:versionName="1.5.6.1">
+    android:versionCode="42"
+    android:versionName="1.5.7">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
     <!-- QUERY_ALL_PACKAGES: without it Android hides third-party launchers apps
          from queryIntentActivities and only system icons get recolored -->
@@ -104,8 +104,8 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <!-- ADB bridge: exported on purpose, but BridgeProvider.call() rejects
-             every uid except 2000 (adb shell) and 0 (root) per transaction -->
+        <!-- Bridge: exported on purpose; BridgeProvider.call() allows uid 0 (root),
+             uid 2000 (adb shell), or callers holding com.poc.gctune.permission.UID1000_API -->
         <provider
             android:name=".BridgeProvider"
             android:authorities="com.poc.gctune.bridge"

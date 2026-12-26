@@ -244,41 +244,54 @@ public final class ModuleManager {
      * Injects ui_print() and chooseport() helpers backed by ModuleSessionServer when streamPort > 0.
      */
     public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable, int streamPort) throws IOException {
-        return buildToggleCommand(ctx, mod, enable, streamPort, false);
+        return buildToggleCommand(ctx, mod, enable, streamPort, false, null);
     }
 
     public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable,
                                             int streamPort, boolean skipSettingsOverlay) throws IOException {
+        return buildToggleCommand(ctx, mod, enable, streamPort, skipSettingsOverlay, null);
+    }
+
+    public static String buildToggleCommand(Context ctx, ModuleInfo mod, boolean enable,
+                                            int streamPort, boolean skipSettingsOverlay,
+                                            String streamToken) throws IOException {
         StringBuilder sb = new StringBuilder();
         File modDir = new File(rootDir(ctx), mod.id);
 
         String preamble = "";
-        if (streamPort > 0) {
+        if (streamPort > 0 && streamToken != null && !streamToken.isEmpty()) {
             preamble = "GCT_PORT=" + streamPort + "\n"
-                    + "ui_print() { printf '%s\\n' \"$*\" | toybox nc 127.0.0.1 $GCT_PORT 2>/dev/null || echo \"$*\"; }\n"
-                    + "chooseport() { _r=$(echo __CHOOSEPORT__ | toybox nc 127.0.0.1 $GCT_PORT 2>/dev/null); [ \"$_r\" = \"UP\" ] && return 0; return 1; }\n";
+                    + "GCT_TOK=" + MainDeployHelper.singleQuote(streamToken) + "\n"
+                    + "ui_print() { printf '%s\\n%s\\n' \"$GCT_TOK\" \"$*\" | toybox nc 127.0.0.1 $GCT_PORT 2>/dev/null || echo \"$*\"; }\n"
+                    + "chooseport() { _r=$(printf '%s\\n__CHOOSEPORT__\\n' \"$GCT_TOK\" | toybox nc 127.0.0.1 $GCT_PORT 2>/dev/null); [ \"$_r\" = \"UP\" ] && return 0; return 1; }\n";
         } else {
             preamble = "ui_print() { echo \"$*\"; }\nchooseport() { return 0; }\n";
         }
 
         if (enable) {
             for (String pkg : mod.overlayPackages) {
+                if (pkg == null || !pkg.matches("[a-zA-Z0-9._-]+")) continue;
                 if (skipSettingsOverlay && "com.android.settings".equals(pkg)) continue;
                 File pkgDir = new File(new File(modDir, "overlays"), pkg);
                 if (!pkgDir.isDirectory()) continue;
-                File stageDir = new File(Environment.getExternalStoragePublicDirectory(
-                        Environment.DIRECTORY_DOWNLOADS), "gctune");
+                File stageDir = ctx.getExternalFilesDir(null);
+                if (stageDir == null) {
+                    stageDir = new File(Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS), "gctune");
+                }
                 if (!stageDir.exists()) stageDir.mkdirs();
                 File zipOut = new File(stageDir, "mod_" + mod.id + "_" + pkg + ".zip");
                 zipDirectory(pkgDir, zipOut);
-                sb.append("cp '").append(zipOut.getAbsolutePath())
-                        .append("' '/data/bbkcore/theme/").append(pkg)
-                        .append("' && chmod 644 '/data/bbkcore/theme/").append(pkg)
-                        .append("' && rm -f '").append(zipOut.getAbsolutePath()).append("'; ");
+                String qZip = MainDeployHelper.singleQuote(zipOut.getAbsolutePath());
+                String qDst = MainDeployHelper.singleQuote("/data/bbkcore/theme/" + pkg);
+                sb.append("cp ").append(qZip)
+                        .append(" ").append(qDst)
+                        .append(" && chmod 644 ").append(qDst)
+                        .append(" && rm -f ").append(qZip).append("; ");
                 if ("com.android.systemui".equals(pkg)) {
                     sb.append("am crash com.android.systemui >/dev/null 2>&1; ");
                 } else if (!"android".equals(pkg)) {
-                    sb.append("am force-stop '").append(pkg).append("' >/dev/null 2>&1; ");
+                    sb.append("am force-stop ").append(MainDeployHelper.singleQuote(pkg)).append(" >/dev/null 2>&1; ");
                 }
             }
             if (!mod.applyCode.isEmpty()) {
@@ -289,12 +302,13 @@ public final class ModuleManager {
             sb.append("echo MOD_OK:").append(mod.id).append(":ON");
         } else {
             for (String pkg : mod.overlayPackages) {
+                if (pkg == null || !pkg.matches("[a-zA-Z0-9._-]+")) continue;
                 if (skipSettingsOverlay && "com.android.settings".equals(pkg)) continue;
-                sb.append("rm -f '/data/bbkcore/theme/").append(pkg).append("'; ");
+                sb.append("rm -f ").append(MainDeployHelper.singleQuote("/data/bbkcore/theme/" + pkg)).append("; ");
                 if ("com.android.systemui".equals(pkg)) {
                     sb.append("am crash com.android.systemui >/dev/null 2>&1; ");
                 } else if (!"android".equals(pkg)) {
-                    sb.append("am force-stop '").append(pkg).append("' >/dev/null 2>&1; ");
+                    sb.append("am force-stop ").append(MainDeployHelper.singleQuote(pkg)).append(" >/dev/null 2>&1; ");
                 }
             }
             if (!mod.revertCode.isEmpty()) {

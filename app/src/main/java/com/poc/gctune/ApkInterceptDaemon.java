@@ -40,6 +40,8 @@ public final class ApkInterceptDaemon {
     private static int lastTaskId = -1;
     private static String lastUri = "";
     private static long lastHandleMs = 0L;
+    private static long lastPollMs = 0L;
+    private static int stageSeq = 0;
 
     public static void main(String[] args) {
         try {
@@ -73,7 +75,11 @@ public final class ApkInterceptDaemon {
                         if (reply != null) reply.writeString(descriptor);
                         return true;
                     }
-                    checkTopTask();
+                    long now = System.currentTimeMillis();
+                    if (now - lastPollMs >= 150L) {
+                        lastPollMs = now;
+                        checkTopTask();
+                    }
                     if (reply != null) reply.writeNoException();
                     return true;
                 }
@@ -196,9 +202,14 @@ public final class ApkInterceptDaemon {
                 //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();
             }
-            String dst = INBOX_DIR + "/incoming" + ext;
+            String unique = "incoming_" + System.currentTimeMillis() + "_" + (++stageSeq) + ext;
+            String dst = INBOX_DIR + "/" + unique;
             String qDst = singleQuote(dst);
             String qDir = singleQuote(INBOX_DIR);
+            String permFix = "chmod 711 " + qDir + " 2>/dev/null; "
+                    + "ug=$(stat -c %u:%g /data/data/" + TARGET_PKG + " 2>/dev/null); "
+                    + "if [ -n \"$ug\" ] && chown \"$ug\" " + qDst + " 2>/dev/null; then "
+                    + "chmod 600 " + qDst + "; else chmod 644 " + qDst + "; fi";
             String scheme = data.getScheme();
             if ("file".equals(scheme) && data.getPath() != null) {
                 // Fast Java copy (no subprocess spawn)
@@ -209,15 +220,12 @@ public final class ApkInterceptDaemon {
                     while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
                     fos.flush();
                 }
-                Runtime.getRuntime().exec(new String[]{
-                        "sh", "-c", "chmod 777 " + qDir + " && chmod 666 " + qDst
-                }).waitFor();
+                Runtime.getRuntime().exec(new String[]{"sh", "-c", permFix}).waitFor();
             } else {
                 String copyCmd = "mkdir -p " + qDir
-                        + " && chmod 777 " + qDir
                         + " && content read --uri " + singleQuote(data.toString())
                         + " > " + qDst
-                        + " && chmod 666 " + qDst;
+                        + " && " + permFix;
                 Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", copyCmd});
                 int rc = p.waitFor();
                 if (rc != 0) return null;

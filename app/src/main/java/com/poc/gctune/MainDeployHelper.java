@@ -69,29 +69,37 @@ static String buildSettingsDeployCommand(String stagedZip, String settingsAction
                 + "|| { rm -f \"$TMP\"; echo DEPLOY_FAIL; }";
     }
 
+    /** Single-quotes a string safely for POSIX sh. */
+    static String singleQuote(String s) {
+        return "'" + (s == null ? "" : s).replace("'", "'\\''") + "'";
+    }
+
 static String buildPackageDeployCommand(String pkg, String stagedZip, String marker) {
         String target = "/data/bbkcore/theme/" + pkg;
+        String qTarget = singleQuote(target);
         String reload = "com.android.systemui".equals(pkg)
                 ? "am crash com.android.systemui >/dev/null 2>&1"
-                : ("am force-stop " + pkg + " >/dev/null 2>&1");
+                : ("am force-stop " + singleQuote(pkg) + " >/dev/null 2>&1");
         if (stagedZip == null) {
-            return "rm -f '" + target + "' && " + reload + "; echo " + marker + ";";
+            return "rm -f " + qTarget + " && " + reload + "; echo " + marker + ";";
         }
         String fname = "theme_" + pkg + ".zip";
-        return "SRC='" + stagedZip + "'; "
+        return "SRC=" + singleQuote(stagedZip) + "; "
                 + "if [ ! -s \"$SRC\" ]; then "
-                + "  for alt in '/storage/emulated/0/Download/gctune/" + fname + "' '/sdcard/Download/gctune/" + fname + "' '/storage/emulated/0/Android/data/com.poc.gctune/files/" + fname + "'; do "
+                + "  for alt in " + singleQuote("/storage/emulated/0/Download/gctune/" + fname) + " "
+                + singleQuote("/sdcard/Download/gctune/" + fname) + " "
+                + singleQuote("/storage/emulated/0/Android/data/com.poc.gctune/files/" + fname) + "; do "
                 + "    [ -s \"$alt\" ] && SRC=\"$alt\" && break; "
                 + "  done; "
                 + "fi; "
                 + "if [ ! -s \"$SRC\" ]; then echo DEPLOY_FAIL; echo SRC_MISSING; exit 1; fi; "
-                + "TMP='" + target + ".tmp'; "
+                + "TMP=" + singleQuote(target + ".tmp") + "; "
                 + "rm -f \"$TMP\"; "
                 + "{ cp \"$SRC\" \"$TMP\" 2>&1 || cat \"$SRC\" > \"$TMP\" 2>&1; }; "
                 + "if [ ! -s \"$TMP\" ]; then cat \"$SRC\" > \"$TMP\" 2>&1; fi; "
                 + "if [ ! -s \"$TMP\" ]; then echo DEPLOY_FAIL; echo SRC_LS=$(ls -l \"$SRC\" 2>&1); echo TMP_LS=$(ls -l \"$TMP\" 2>&1); rm -f \"$TMP\"; exit 1; fi; "
                 + "chmod 644 \"$TMP\" "
-                + "&& mv -f \"$TMP\" '" + target + "' "
+                + "&& mv -f \"$TMP\" " + qTarget + " "
                 + "&& { rm -f \"$SRC\"; " + reload + "; echo " + marker + "; } "
                 + "|| { rm -f \"$TMP\"; echo DEPLOY_FAIL; }";
     }
@@ -117,7 +125,7 @@ static String buildPackageDeployCommand(String pkg, String stagedZip, String mar
         sb.append("pkill -f '[N]avAssistDaemon' >/dev/null 2>&1; ");
         sb.append("pkill -f '[A]pkInterceptDaemon' >/dev/null 2>&1; ");
         sb.append("gp=$(cat /data/bbkcore/theme/.gctw.pid 2>/dev/null); ");
-        sb.append("case $gp in ''|*[!0-9]*) ;; *) (sleep 1; kill $gp 2>/dev/null) </dev/null >/dev/null 2>&1 & ;; esac; ");
+        sb.append("case $gp in ''|*[!0-9]*) ;; *) grep -q gctw /proc/$gp/cmdline 2>/dev/null && (sleep 1; kill $gp 2>/dev/null) </dev/null >/dev/null 2>&1 & ;; esac; ");
         // 4. Remove GC Tune overlays & state files
         sb.append("rm -f /data/bbkcore/theme/com.android.settings /data/bbkcore/theme/com.android.settings.tmp ");
         sb.append("/data/bbkcore/theme/com.android.systemui /data/bbkcore/theme/com.android.systemui.tmp ");
@@ -244,6 +252,57 @@ static String buildPackageDeployCommand(String pkg, String stagedZip, String mar
             out.add(new String[]{"about_phone_origin_os_img", "res/CJo.webp", "CJo.webp"});
         }
         sAboutImgTargetsCache = out;
+        return out;
+    }
+
+    /** Resolves *_bg glow/blur drawable(s) behind the stock About-card banner. */
+    static java.util.List<String[]> resolveAboutImgBgTargets(Context ctx) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        try {
+            android.content.res.Resources sRes = ctx.getPackageManager()
+                    .getResourcesForApplication("com.android.settings");
+            java.util.LinkedHashSet<Integer> ids = new java.util.LinkedHashSet<>();
+            for (String[] t : resolveAboutImgTargets(ctx)) {
+                int id = sRes.getIdentifier(t[0] + "_bg", "drawable", "com.android.settings");
+                if (id != 0) ids.add(id);
+            }
+            String[] candidates = {
+                    "about_phone_origin_os_img_bg",
+                    "about_phone_origin_os_rom16_bg",
+                    "about_phone_origin_os_rom17_bg",
+                    "about_phone_origin_os_rom18_bg",
+                    "about_phone_origin_os_rom15_bg",
+                    "about_phone_origin_os_rom14_bg",
+                    "about_phone_origin_os_bg"
+            };
+            for (String n : candidates) {
+                int id = sRes.getIdentifier(n, "drawable", "com.android.settings");
+                if (id != 0) ids.add(id);
+            }
+            for (int id : ids) {
+                String rn = null;
+                try { rn = sRes.getResourceName(id); } catch (Throwable ignored) {}
+                String entryName = rn;
+                if (entryName != null) {
+                    int slash = entryName.indexOf('/');
+                    if (slash >= 0) entryName = entryName.substring(slash + 1);
+                }
+                TypedValue tv = new TypedValue();
+                try { sRes.getValue(id, tv, true); } catch (Throwable ignored) { continue; }
+                if (tv.string == null) continue;
+                String fullPath = tv.string.toString().replace('\\', '/');
+                while (fullPath.startsWith("/")) fullPath = fullPath.substring(1);
+                if (fullPath.isEmpty()) continue;
+                int slash2 = fullPath.lastIndexOf('/');
+                String shortName = slash2 >= 0 ? fullPath.substring(slash2 + 1) : fullPath;
+                if (entryName == null || entryName.isEmpty()) entryName = shortName;
+                boolean dup = false;
+                for (String[] t : out) {
+                    if (t[0].equals(entryName)) { dup = true; break; }
+                }
+                if (!dup) out.add(new String[]{entryName, fullPath, shortName});
+            }
+        } catch (Throwable ignored) {}
         return out;
     }
 
