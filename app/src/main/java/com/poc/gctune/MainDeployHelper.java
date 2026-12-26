@@ -69,7 +69,29 @@ static String buildSettingsDeployCommand(String stagedZip, String settingsAction
                 + "|| { rm -f \"$TMP\"; echo DEPLOY_FAIL; }";
     }
 
+    /** Safely kills running app_process daemons without ever matching sh -c cmdlines. */
+    static final String KILL_NAV_DAEMON =
+            "for _p in $(pidof app_process app_process64 2>/dev/null); do "
+            + "grep -qa NavAssistDaemon /proc/$_p/cmdline 2>/dev/null && kill $_p 2>/dev/null; done; ";
+    static final String KILL_APK_DAEMON =
+            "for _p in $(pidof app_process app_process64 2>/dev/null); do "
+            + "grep -qa ApkInterceptDaemon /proc/$_p/cmdline 2>/dev/null && kill $_p 2>/dev/null; done; ";
+
     /** Single-quotes a string safely for POSIX sh. */
+    /** Direct uid 1000 SettingsProvider write (bypasses Android 17 `settings put` NPE). */
+    static String settingsPutCmd(String ns, String key, String value) {
+        return "{ [ -f /data/bbkcore/theme/nav_assist.dex ] && app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put "
+                + singleQuote(ns) + " " + singleQuote(key) + " " + singleQuote(value)
+                + " || settings put " + singleQuote(ns) + " " + singleQuote(key) + " " + singleQuote(value) + "; }";
+    }
+
+    /** Direct uid 1000 SettingsProvider delete (bypasses Android 17 `settings delete` NPE). */
+    static String settingsDeleteCmd(String ns, String key) {
+        return "{ [ -f /data/bbkcore/theme/nav_assist.dex ] && app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper delete "
+                + singleQuote(ns) + " " + singleQuote(key)
+                + " || settings delete " + singleQuote(ns) + " " + singleQuote(key) + "; }";
+    }
+
     static String singleQuote(String s) {
         return "'" + (s == null ? "" : s).replace("'", "'\\''") + "'";
     }
@@ -121,9 +143,9 @@ static String buildPackageDeployCommand(String pkg, String stagedZip, String mar
         sb.append("[ -f \"$b\" ] || continue; ");
         sb.append("orig=\"${b%%.gctune-*}\"; ");
         sb.append("[ -n \"$orig\" ] && cp -p \"$b\" \"$orig\" >/dev/null 2>&1 && rm -f \"$b\"; done; ");
-        // 3. Disable custom APK installer & stop daemons (bracket trick avoids pkill -f self-kill)
-        sb.append("pkill -f '[N]avAssistDaemon' >/dev/null 2>&1; ");
-        sb.append("pkill -f '[A]pkInterceptDaemon' >/dev/null 2>&1; ");
+        // 3. Disable custom APK installer & stop daemons (matches app_process only, never sh -c)
+        sb.append(KILL_NAV_DAEMON);
+        sb.append(KILL_APK_DAEMON);
         sb.append("gp=$(cat /data/bbkcore/theme/.gctw.pid 2>/dev/null); ");
         sb.append("case $gp in ''|*[!0-9]*) ;; *) grep -q gctw /proc/$gp/cmdline 2>/dev/null && (sleep 1; kill $gp 2>/dev/null) </dev/null >/dev/null 2>&1 & ;; esac; ");
         // 4. Remove GC Tune overlays & state files
@@ -133,20 +155,21 @@ static String buildPackageDeployCommand(String pkg, String stagedZip, String mar
         sb.append("/data/bbkcore/theme/android /data/bbkcore/theme/android.tmp ");
         sb.append("/data/bbkcore/theme/com.vivo.upslide /data/bbkcore/theme/com.vivo.upslide.tmp ");
         sb.append("/data/bbkcore/theme/.gct_nav.on /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_nav.target /data/bbkcore/theme/.gct_nav.log ");
+        sb.append("/data/bbkcore/theme/.gct_unfreeze.uids ");
         sb.append("/data/bbkcore/theme/.gct_apk.on /data/bbkcore/theme/.gct_apk.pid ");
-        sb.append("/data/bbkcore/theme/.gctw.pid /data/bbkcore/theme/.gctw.sh /data/bbkcore/theme/.gctw.last ");
-        sb.append("/data/bbkcore/theme/nav_assist.dex; ");
+        sb.append("/data/bbkcore/theme/.gctw.pid /data/bbkcore/theme/.gctw.sh /data/bbkcore/theme/.gctw.last; ");
         // 5. Restore stock assistant & BlueLM/Jovi packages
         sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT >/dev/null 2>&1; ");
-        sb.append("settings put global system_navigation_wake_up_switch 1 >/dev/null 2>&1; ");
+        sb.append(settingsPutCmd("global", "system_navigation_wake_up_switch", "1")).append(" >/dev/null 2>&1; ");
         sb.append("for p in com.vivo.ai.copilot com.vivo.ai.copilot.shortcut.component com.vivo.ai.gptagent com.vivo.agent com.vivo.assistant com.vivo.launchercopilot com.vivo.voicewakeup com.vivo.voicerecognition; do ");
         sb.append("pm enable \"$p\" >/dev/null 2>&1; done; ");
         // 6. Restore Game Cube updater component & appops
         sb.append("pm enable com.vivo.gamecube/com.vivo.upgradelibrary.common.upgrademode.install.silenttiming.MyPackageInstallReceiver >/dev/null 2>&1; ");
         sb.append("cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES default >/dev/null 2>&1; ");
-        // 7. Clear pending channel settings
-        sb.append("settings delete secure gc_tune_cmd >/dev/null 2>&1; ");
-        sb.append("settings delete system gc_tune_ack >/dev/null 2>&1; ");
+        // 7. Clear pending channel settings while nav_assist.dex is still available
+        sb.append(settingsDeleteCmd("secure", "gc_tune_cmd")).append(" >/dev/null 2>&1; ");
+        sb.append(settingsDeleteCmd("system", "gc_tune_ack")).append(" >/dev/null 2>&1; ");
+        sb.append("rm -f /data/bbkcore/theme/nav_assist.dex; ");
         // 8. Reload affected UI packages
         sb.append("am force-stop com.android.settings >/dev/null 2>&1; ");
         sb.append("am force-stop com.bbk.launcher2 >/dev/null 2>&1; ");

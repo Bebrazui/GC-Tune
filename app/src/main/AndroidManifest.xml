@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.poc.gctune"
-    android:versionCode="42"
-    android:versionName="1.5.7">
+    android:versionCode="43"
+    android:versionName="1.5.8">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
     <!-- QUERY_ALL_PACKAGES: without it Android hides third-party launchers apps
          from queryIntentActivities and only system icons get recolored -->
@@ -28,12 +28,22 @@
         android:label="@string/perm_uid1000_label"
         android:description="@string/perm_uid1000_desc"
         android:protectionLevel="dangerous" />
+    <!-- Optional flash feature for Double Power flashlight preset -->
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <!-- rest is zero permissions: everything privileged goes through the uid1000 channel -->
     <application
         android:label="GC Tune"
         android:theme="@style/AppTheme"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round">
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:appCategory="game"
+        android:isGame="true">
+        <!-- Vivo/iQOO double-press power button metadata (credit: dima2220 / VivoWalletToMirPay) -->
+        <meta-data android:name="com.vivo.wallet.support.typeswing" android:value="true" />
+        <meta-data android:name="com.vivo.wallet.nfc.SupportDoubleClick" android:value="true" />
+        <meta-data android:name="com.vivo.wallet.nfc.CommonSupportDoubleClick" android:value="true" />
+        <meta-data android:name="com.vivo.wallet.nfc.supportVersion" android:value="2" />
+        <meta-data android:name="com.vivo.pay.nfc.supportVersion" android:value="1" />
         <!-- first run: onboarding + jump into Game Cube settings -->
         <activity android:name=".SetupActivity" android:exported="true">
             <intent-filter>
@@ -48,6 +58,30 @@
         <activity android:name=".MiscActivity" android:exported="false" />
         <activity android:name=".FontActivity" android:exported="false" />
         <activity android:name=".ModulesActivity" android:exported="false" />
+        <activity android:name=".UnfreezeActivity" android:exported="false" />
+        <activity android:name=".SetEditActivity" android:exported="false" />
+        <activity android:name=".DoublePowerSettingsActivity" android:exported="false" />
+        <!-- Disabled by default; enabled from DoublePowerSettingsActivity (credit: dima2220 / VivoWalletToMirPay) -->
+        <activity
+            android:name=".DoublePowerActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="com.poc.gctune.doublepower"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask">
+            <meta-data android:name="com.vivo.wallet.support.typeswing" android:value="true" />
+            <meta-data android:name="com.vivo.wallet.nfc.SupportDoubleClick" android:value="true" />
+            <meta-data android:name="com.vivo.wallet.nfc.CommonSupportDoubleClick" android:value="true" />
+            <meta-data android:name="com.vivo.wallet.nfc.supportVersion" android:value="2" />
+            <meta-data android:name="com.vivo.pay.nfc.supportVersion" android:value="1" />
+            <intent-filter>
+                <action android:name="vivo.intent.action.NFC_BUS_SWINGSPLASH" />
+                <action android:name="vivo.intent.action.NFC_BASEAPP_SWIPE_ACTIVITY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".ApkInstallerActivity"
             android:exported="true"

@@ -1243,108 +1243,41 @@ fun MiscScreen(
         title = stringResource(R.string.misc_title),
         onBack = { callbacks.onBack() },
     ) {
-        // Background guard card
+        // Keep-alive switch for GC Tune itself (per-app unfreeze moved to Unfreeze screen)
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = cs.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.misc_guard_section),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = cs.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.misc_guard_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = cs.surfaceContainerLowest,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.misc_target_fmt, state.hardenTargetLabel),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = state.hardenProtected,
-                            onCheckedChange = { callbacks.onToggleHarden(it) },
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    FilledTonalButton(
-                        onClick = { callbacks.onPickHardenApp() },
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.misc_pick_app), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalButton(
-                        onClick = { callbacks.onFreezeApp() },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.misc_freeze_app))
-                    }
-                }
-
-                if (state.hardenStatus.isNotEmpty()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = state.hardenStatus,
+                        text = stringResource(R.string.misc_keep_alive),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.misc_keep_alive_hint),
                         style = MaterialTheme.typography.bodySmall,
-                        color = cs.primary,
+                        color = cs.onSurfaceVariant,
                     )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    if (state.keepStatus.isNotEmpty()) {
                         Text(
-                            text = stringResource(R.string.misc_keep_alive),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.misc_keep_alive_hint),
+                            text = state.keepStatus,
                             style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
+                            color = cs.primary,
                         )
-                        if (state.keepStatus.isNotEmpty()) {
-                            Text(
-                                text = state.keepStatus,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.primary,
-                            )
-                        }
                     }
-                    Switch(
-                        checked = state.keepAlive,
-                        onCheckedChange = { callbacks.onToggleKeepAlive(it) },
-                    )
                 }
+                Switch(
+                    checked = state.keepAlive,
+                    onCheckedChange = { callbacks.onToggleKeepAlive(it) },
+                )
             }
         }
 

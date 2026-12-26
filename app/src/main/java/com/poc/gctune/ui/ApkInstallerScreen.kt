@@ -3,7 +3,14 @@ package com.poc.gctune.ui
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -163,6 +171,7 @@ private fun ApkInstallerDialog(
             }
             .padding(horizontal = 20.dp, vertical = 24.dp),
     ) {
+        val motion = MaterialTheme.motionScheme
         Surface(
             shape = RoundedCornerShape(30.dp),
             color = cs.surfaceContainer,
@@ -171,6 +180,7 @@ private fun ApkInstallerDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .heightIn(max = maxCardHeight)
+                .animateContentSize(animationSpec = motion.defaultSpatialSpec())
                 .clickable(
                     interactionSource = cardInteraction,
                     indication = null,
@@ -208,7 +218,11 @@ private fun ApkInstallerDialog(
                 }
 
                 // GameCube hint when daemon isn't awake
-                AnimatedVisibility(visible = state.showHint) {
+                AnimatedVisibility(
+                    visible = state.showHint,
+                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = cs.secondaryContainer,
@@ -223,22 +237,45 @@ private fun ApkInstallerDialog(
                     }
                 }
 
-                if (state.parsing) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                val bodyMode = when {
+                    state.parsing -> 0
+                    !state.hasPackage -> 1
+                    else -> 2
+                }
+                AnimatedContent(
+                    targetState = bodyMode,
+                    transitionSpec = {
+                        fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                    },
+                    label = "apk_body_mode",
+                ) { mode ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (mode == 0) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 18.dp),
+                            .padding(vertical = 14.dp),
                     ) {
-                        LoadingIndicator(modifier = Modifier.size(30.dp))
-                        Text(
-                            text = stringResource(R.string.apk_parsing),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onSurface,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            LoadingIndicator(modifier = Modifier.size(30.dp))
+                            Text(
+                                text = stringResource(R.string.apk_parsing),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
+                            )
+                        }
+                        LinearWavyProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = cs.primary,
+                            trackColor = cs.surfaceContainerHighest,
                         )
                     }
-                } else if (!state.hasPackage) {
+                } else if (mode == 1) {
                     // Compact empty picker view
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -573,8 +610,35 @@ private fun ApkInstallerDialog(
                         }
                     }
 
+                    // Expressive wavy progress while installing
+                    AnimatedVisibility(
+                        visible = state.installing,
+                        enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            LinearWavyProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = cs.primary,
+                                trackColor = cs.surfaceContainerHighest,
+                            )
+                            Text(
+                                text = stringResource(R.string.apk_installing),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.primary,
+                            )
+                        }
+                    }
+
                     // Status / error inline
-                    if (state.statusText.isNotEmpty()) {
+                    AnimatedVisibility(
+                        visible = state.statusText.isNotEmpty(),
+                        enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                    ) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = when {
@@ -686,6 +750,8 @@ private fun ApkInstallerDialog(
                             }
                         }
                     }
+                }
+                }
                 }
             }
         }

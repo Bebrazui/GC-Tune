@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Campaign
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FontDownload
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -138,6 +141,8 @@ class MainUiState {
     var daemonOn by mutableStateOf(true)
     var timeoutSec by mutableIntStateOf(60)
     var versionName by mutableStateOf("")
+    var navDaemonVersion by mutableStateOf("")
+    var engineVersion by mutableStateOf("")
     var currentLang by mutableStateOf("")
     var autoUpdateCheck by mutableStateOf(true)
     var updateAvailable by mutableStateOf("")
@@ -168,6 +173,9 @@ interface MainShellCallbacks {
     fun onOpenFonts()
     fun onOpenMisc()
     fun onOpenModules()
+    fun onOpenUnfreeze()
+    fun onOpenSetEdit()
+    fun onOpenDoublePower()
     fun onOpenApkInstaller()
     fun onToggleRequireGame(enabled: Boolean)
     fun onToggleDaemon(enabled: Boolean)
@@ -930,6 +938,27 @@ private fun CustomizeHubTab(callbacks: MainShellCallbacks) {
             onClick = { callbacks.onOpenFonts() },
         ),
         HubRowSpec(
+            icon = Icons.Rounded.AcUnit,
+            shape = MaterialShapes.Pill.toShape(),
+            titleRes = R.string.unfreeze_title,
+            subRes = R.string.unfreeze_hub_sub,
+            onClick = { callbacks.onOpenUnfreeze() },
+        ),
+        HubRowSpec(
+            icon = Icons.Rounded.Edit,
+            shape = MaterialShapes.Cookie4Sided.toShape(),
+            titleRes = R.string.setedit_title,
+            subRes = R.string.setedit_hub_sub,
+            onClick = { callbacks.onOpenSetEdit() },
+        ),
+        HubRowSpec(
+            icon = Icons.Rounded.PowerSettingsNew,
+            shape = MaterialShapes.Clover4Leaf.toShape(),
+            titleRes = R.string.dp_title,
+            subRes = R.string.dp_hub_sub,
+            onClick = { callbacks.onOpenDoublePower() },
+        ),
+        HubRowSpec(
             icon = Icons.Rounded.Tune,
             shape = MaterialShapes.Gem.toShape(),
             titleRes = R.string.custom_misc_title,
@@ -1429,12 +1458,30 @@ private fun AppSettingsTab(
             )
         }
 
-        Text(
-            text = stringResource(R.string.settings_about_footer, state.versionName),
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.padding(horizontal = 6.dp),
-        )
+        ) {
+            Text(
+                text = stringResource(R.string.settings_about_footer, state.versionName),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+            if (state.navDaemonVersion.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.settings_nav_daemon_fmt, state.navDaemonVersion),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            if (state.engineVersion.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.settings_engine_fmt, state.engineVersion),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

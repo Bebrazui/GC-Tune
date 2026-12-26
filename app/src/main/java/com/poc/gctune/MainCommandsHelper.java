@@ -214,17 +214,17 @@ final class MainCommandsHelper {
         // (one more observer reload, now with the new icons in place).
         sb.append("OLD=$(settings get system theme_icons_style_explore 2>/dev/null);");
         sb.append("rm -rf $TD/icons 2>/dev/null;");
-        sb.append("settings put system theme_icons_style_explore 1 >/dev/null 2>&1 || echo SET_STYLE_FAIL;");
-        sb.append("settings put global theme_icons_style_explore 1 >/dev/null 2>&1 || true;");
+        sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || echo SET_STYLE_FAIL;");
+        sb.append(MainDeployHelper.settingsPutCmd("global", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
         sb.append("echo FLIP=$(settings get system theme_icons_style_explore 2>/dev/null);");
-        sb.append("settings put system theme_icons_style_explore 2 >/dev/null 2>&1 || true;");
-        sb.append("settings put global theme_icons_style_explore 2 >/dev/null 2>&1 || true;");
+        sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "2")).append(" >/dev/null 2>&1 || true;");
+        sb.append(MainDeployHelper.settingsPutCmd("global", "theme_icons_style_explore", "2")).append(" >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
-        sb.append("settings put system theme_icons_style_explore 1 >/dev/null 2>&1 || true;");
-        sb.append("settings put global theme_icons_style_explore 1 >/dev/null 2>&1 || true;");
+        sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || true;");
+        sb.append(MainDeployHelper.settingsPutCmd("global", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
         // 4) install the new icons while the launcher just reloaded with an
@@ -236,8 +236,11 @@ final class MainCommandsHelper {
         sb.append("restorecon -RF $TD/icons 2>&1 || echo RESTORECON_ICONS_FAIL;");
         sb.append("N=$(ls $TD/icons 2>/dev/null | wc -l);");
         sb.append("if [ -n \"$OLD\" ] && [ \"$OLD\" != null ]; then ");
-        sb.append("settings put system theme_icons_style_explore \"$OLD\" >/dev/null 2>&1;");
-        sb.append("settings put global theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; fi;");
+        sb.append("if [ -f /data/bbkcore/theme/nav_assist.dex ]; then ");
+        sb.append("app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put system theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; ");
+        sb.append("app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put global theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; ");
+        sb.append("else settings put system theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; ");
+        sb.append("settings put global theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; fi; fi;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1;");
         sb.append("sleep 2;");

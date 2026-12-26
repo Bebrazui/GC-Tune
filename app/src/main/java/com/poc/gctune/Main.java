@@ -75,6 +75,18 @@ import com.poc.gctune.ui.ModuleRowItem;
 import com.poc.gctune.ui.ModulesCallbacks;
 import com.poc.gctune.ui.ModulesHost;
 import com.poc.gctune.ui.ModulesUiState;
+import com.poc.gctune.ui.UnfreezeAppItem;
+import com.poc.gctune.ui.UnfreezeCallbacks;
+import com.poc.gctune.ui.UnfreezeHost;
+import com.poc.gctune.ui.UnfreezeUiState;
+import com.poc.gctune.ui.SetEditCallbacks;
+import com.poc.gctune.ui.SetEditEntry;
+import com.poc.gctune.ui.SetEditHost;
+import com.poc.gctune.ui.SetEditUiState;
+import com.poc.gctune.ui.DoublePowerAppItem;
+import com.poc.gctune.ui.DoublePowerCallbacks;
+import com.poc.gctune.ui.DoublePowerHost;
+import com.poc.gctune.ui.DoublePowerUiState;
 import com.poc.gctune.ui.SettingsStringRowItem;
 import com.poc.gctune.ui.SettingsThemeCallbacks;
 import com.poc.gctune.ui.SettingsThemeUiState;
@@ -186,8 +198,8 @@ public class Main extends ComponentActivity {
             + "cmd appops set com.vivo.gamecube REQUEST_INSTALL_PACKAGES deny >/dev/null 2>&1;"
             // Auto-start unified uid 1000 daemon (nav bar assist and/or APK interceptor) in a single ART VM
             // First kill any legacy standalone ApkInterceptDaemon left over from older versions.
-            + "pkill -f \"[c]om.poc.gctune.ApkInterceptDaemon\" >/dev/null 2>&1;"
-            + "if [ -f /data/bbkcore/theme/nav_assist.dex ]&&([ -f /data/bbkcore/theme/.gct_nav.on ]||[ -f /data/bbkcore/theme/.gct_apk.on ]);then "
+            + MainDeployHelper.KILL_APK_DAEMON
+            + "if [ -f /data/bbkcore/theme/nav_assist.dex ]&&([ -f /data/bbkcore/theme/.gct_nav.on ]||[ -f /data/bbkcore/theme/.gct_apk.on ]||[ -s /data/bbkcore/theme/.gct_unfreeze.uids ]);then "
             + "np=$(cat /data/bbkcore/theme/.gct_nav.pid /data/bbkcore/theme/.gct_apk.pid 2>/dev/null|head -n 1);"
             + "if [ -z \"$np\" ]||! grep -q NavAssist /proc/$np/cmdline 2>/dev/null;then "
             + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon </dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & fi;fi;"
@@ -248,6 +260,9 @@ public class Main extends ComponentActivity {
     static final int PAGE_FONT = 6;
     static final int PAGE_SETTINGS_THEME = 7;
     static final int PAGE_MODULES = 8;
+    static final int PAGE_UNFREEZE = 9;
+    static final int PAGE_SETEDIT = 10;
+    static final int PAGE_DOUBLE_POWER = 11;
 
     private View shellPage, themePage, iconsPage, settingsPage, miscPage;
     private View customPage, fontPage, settingsThemePage;
@@ -258,6 +273,16 @@ public class Main extends ComponentActivity {
     private SettingsThemeUiState stUiState;
     private MiscUiState miscUiState;
     private ModulesUiState modulesUiState;
+    private UnfreezeUiState unfreezeUiState;
+    private boolean unfreezeRun = false;
+    private SetEditUiState setEditUiState;
+    private boolean setEditRun = false;
+    private DoublePowerUiState doublePowerUiState;
+    private String setEditPendingOp = "";
+    private String setEditPendingTable = "system";
+    private String setEditPendingKey = "";
+    private String unfreezeAction = "";
+    private String unfreezeTargetPkg = "";
     private ModuleSessionServer moduleServer;
     private boolean moduleRun = false;
     private String pendingModId = null;
@@ -570,6 +595,15 @@ public class Main extends ComponentActivity {
                     break;
                 case PAGE_MODULES:
                     mountComposeModules();
+                    break;
+                case PAGE_UNFREEZE:
+                    mountComposeUnfreeze();
+                    break;
+                case PAGE_SETEDIT:
+                    mountComposeSetEdit();
+                    break;
+                case PAGE_DOUBLE_POWER:
+                    mountComposeDoublePower();
                     break;
                 default:
                     setContentView(new View(this));
@@ -1077,8 +1111,8 @@ public class Main extends ComponentActivity {
             DiagLogger.log("Flag", "CR put failed " + scope + "/" + key + " -> " + crErr);
         }
         if (!ok) {
-            String q = value.replace("'", "'\\''");
-            boolean queued = apply("settings put " + scope + " " + key + " '" + q + "' 2>&1 && echo FLAG_OK:" + key + " || echo FLAG_FAIL:" + key);
+            boolean queued = apply(MainDeployHelper.settingsPutCmd(scope, key, value)
+                    + " 2>&1 && echo FLAG_OK:" + key + " || echo FLAG_FAIL:" + key);
             if (miscUiState != null) {
                 miscUiState.setFlagsStatus(queued
                         ? ("Отправлено через uid 1000: " + key + " = " + (value.isEmpty() ? "(пусто)" : value))
@@ -1088,6 +1122,565 @@ public class Main extends ComponentActivity {
         }
         if (miscUiState != null) {
             miscUiState.setFlagsStatus(key + " = " + (value.isEmpty() ? "(пусто)" : value));
+        }
+    }
+
+    private void mountComposeUnfreeze() {
+        unfreezeUiState = new UnfreezeUiState();
+        UnfreezeHost.mount(this, unfreezeUiState, new UnfreezeCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onRefresh() { refreshUnfreezeStatus(); }
+            @Override public void onUnfreezeAll() { runUnfreezeAll(); }
+            @Override public void onUnfreezeApp(String pkg, int uid) { runUnfreezeOne(pkg, uid); }
+            @Override public void onToggleProtect(String pkg, int uid, boolean protect) {
+                toggleUnfreezeProtect(pkg, uid, protect);
+            }
+        });
+        loadUnfreezeApps();
+    }
+
+    private void mountComposeSetEdit() {
+        setEditUiState = new SetEditUiState();
+        SetEditHost.mount(this, setEditUiState, new SetEditCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onSelectTable(String table) {
+                if (setEditUiState == null) return;
+                setEditUiState.setTable(table);
+                setEditUiState.setStatusText("");
+                setEditUiState.setStatusError(false);
+                loadSetEditTable(table);
+            }
+            @Override public void onRefresh() {
+                if (setEditUiState == null) return;
+                loadSetEditTable(setEditUiState.getTable());
+            }
+            @Override public void onPut(String table, String key, String value) {
+                runSetEditOp("put", table, key, value);
+            }
+            @Override public void onDelete(String table, String key) {
+                runSetEditOp("delete", table, key, "");
+            }
+        });
+        loadSetEditTable(setEditUiState.getTable());
+    }
+
+    private void mountComposeDoublePower() {
+        doublePowerUiState = new DoublePowerUiState();
+        doublePowerUiState.setEnabled(prefs.getBoolean(DoublePowerActivity.KEY_ENABLED, false));
+        doublePowerUiState.setMode(prefs.getString(DoublePowerActivity.KEY_MODE, DoublePowerActivity.MODE_APP));
+        doublePowerUiState.setSelectedPkg(prefs.getString(DoublePowerActivity.KEY_PKG, ""));
+        DoublePowerHost.mount(this, doublePowerUiState, new DoublePowerCallbacks() {
+            @Override public void onBack() { finish(); }
+            @Override public void onToggleEnabled(boolean enabled) {
+                prefs.edit().putBoolean(DoublePowerActivity.KEY_ENABLED, enabled).apply();
+                doublePowerUiState.setEnabled(enabled);
+                try {
+                    android.content.ComponentName cn = new android.content.ComponentName(
+                            Main.this, DoublePowerActivity.class);
+                    getPackageManager().setComponentEnabledSetting(
+                            cn,
+                            enabled
+                                    ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                    : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            android.content.pm.PackageManager.DONT_KILL_APP
+                    );
+                    DiagLogger.log("DoublePower", "enabled=" + enabled);
+                } catch (Throwable t) {
+                    DiagLogger.log("DoublePower", "toggle failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                }
+            }
+            @Override public void onSelectMode(String mode) {
+                prefs.edit().putString(DoublePowerActivity.KEY_MODE, mode).apply();
+                doublePowerUiState.setMode(mode);
+            }
+            @Override public void onSelectApp(String pkg) {
+                prefs.edit().putString(DoublePowerActivity.KEY_PKG, pkg).apply();
+                doublePowerUiState.setSelectedPkg(pkg);
+            }
+            @Override public void onOpenCredit() {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/dima2220/VivoWalletToMirPay")));
+                } catch (Throwable t) {
+                    toast("https://github.com/dima2220/VivoWalletToMirPay");
+                }
+            }
+        });
+        loadDoublePowerApps();
+    }
+
+    private void loadDoublePowerApps() {
+        if (doublePowerUiState == null) return;
+        doublePowerUiState.setLoadingApps(true);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<DoublePowerAppItem> out = new java.util.ArrayList<>();
+                try {
+                    android.content.pm.PackageManager pm = getPackageManager();
+                    Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                    java.util.List<android.content.pm.ResolveInfo> ris = pm.queryIntentActivities(q, 0);
+                    java.util.HashSet<String> seen = new java.util.HashSet<>();
+                    String self = getPackageName();
+                    for (android.content.pm.ResolveInfo ri : ris) {
+                        if (ri.activityInfo == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg == null || pkg.equals(self) || !seen.add(pkg)) continue;
+                        String label = ri.loadLabel(pm).toString();
+                        android.graphics.Bitmap bmp = null;
+                        try {
+                            android.graphics.drawable.Drawable d = ri.loadIcon(pm);
+                            if (d instanceof android.graphics.drawable.BitmapDrawable) {
+                                bmp = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
+                            } else if (d != null) {
+                                int sz = 96;
+                                bmp = android.graphics.Bitmap.createBitmap(sz, sz, android.graphics.Bitmap.Config.ARGB_8888);
+                                android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+                                d.setBounds(0, 0, sz, sz);
+                                d.draw(cv);
+                            }
+                        } catch (Throwable ignored) {}
+                        out.add(new DoublePowerAppItem(pkg, label, bmp));
+                    }
+                    java.util.Collections.sort(out, new java.util.Comparator<DoublePowerAppItem>() {
+                        @Override
+                        public int compare(DoublePowerAppItem a, DoublePowerAppItem b) {
+                            return a.getLabel().compareToIgnoreCase(b.getLabel());
+                        }
+                    });
+                } catch (Throwable t) {
+                    DiagLogger.log("DoublePower", "loadApps failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                }
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (doublePowerUiState == null) return;
+                        doublePowerUiState.setApps(out);
+                        doublePowerUiState.setLoadingApps(false);
+                    }
+                });
+            }
+        }, "gct-dp-apps").start();
+    }
+
+    private void loadSetEditTable(final String table) {
+        if (setEditUiState == null) return;
+        setEditUiState.setLoading(true);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final android.net.Uri uri;
+                if ("global".equals(table)) {
+                    uri = android.provider.Settings.Global.CONTENT_URI;
+                } else if ("secure".equals(table)) {
+                    uri = android.provider.Settings.Secure.CONTENT_URI;
+                } else {
+                    uri = android.provider.Settings.System.CONTENT_URI;
+                }
+                final java.util.List<SetEditEntry> out = new java.util.ArrayList<>();
+                String err = null;
+                android.database.Cursor c = null;
+                try {
+                    c = getContentResolver().query(uri, new String[]{"name", "value"}, null, null, null);
+                    if (c != null) {
+                        int ni = c.getColumnIndex("name");
+                        int vi = c.getColumnIndex("value");
+                        while (c.moveToNext()) {
+                            String k = ni >= 0 ? c.getString(ni) : null;
+                            if (k == null) continue;
+                            String v = vi >= 0 ? c.getString(vi) : "";
+                            out.add(new SetEditEntry(k, v == null ? "" : v));
+                        }
+                    }
+                    java.util.Collections.sort(out, new java.util.Comparator<SetEditEntry>() {
+                        @Override
+                        public int compare(SetEditEntry a, SetEditEntry b) {
+                            return a.getKey().compareToIgnoreCase(b.getKey());
+                        }
+                    });
+                } catch (Throwable t) {
+                    err = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                } finally {
+                    if (c != null) {
+                        try { c.close(); } catch (Throwable ignored) {}
+                    }
+                }
+                final String finalErr = err;
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (setEditUiState == null || !table.equals(setEditUiState.getTable())) return;
+                        setEditUiState.setEntries(out);
+                        setEditUiState.setLoading(false);
+                        if (finalErr != null) {
+                            DiagLogger.log("SetEdit", "load " + table + " failed: " + finalErr);
+                            setEditUiState.setStatusError(true);
+                            setEditUiState.setStatusText(finalErr);
+                        }
+                    }
+                });
+            }
+        }, "gct-setedit-load").start();
+    }
+
+    private void runSetEditOp(final String op, final String table, final String key, final String value) {
+        if (setEditUiState == null) return;
+        if (busy) {
+            setEditUiState.setStatusError(true);
+            setEditUiState.setStatusText(getString(R.string.setedit_working));
+            DiagLogger.log("SetEdit", "op skipped (busy) " + op + " " + table + "/" + key);
+            return;
+        }
+        if (!"global".equals(table) && !"secure".equals(table) && !"system".equals(table)) return;
+        if (key == null || key.trim().isEmpty()) return;
+        final String cleanKey = key.trim();
+        final String curHash = assetNavDexSha256();
+        final String savedHash = prefs.getString("nav_dex_sha256", "");
+        String stagePrefix = "";
+        if (curHash != null && !curHash.equals(savedHash)) {
+            try {
+                java.io.File stage = stageNavDexFile();
+                String qStage = MainDeployHelper.singleQuote(stage.getAbsolutePath());
+                stagePrefix = "rm -f /data/bbkcore/theme/nav_assist.dex "
+                        + "&& cp " + qStage + " /data/bbkcore/theme/nav_assist.dex "
+                        + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
+                        + "&& rm -f " + qStage + "; ";
+            } catch (Throwable t) {
+                String msg = t.getMessage() != null ? t.getMessage() : "dex stage error";
+                DiagLogger.log("SetEdit", "stageNavDex failed: " + msg);
+                setEditUiState.setStatusError(true);
+                setEditUiState.setStatusText(msg);
+                return;
+            }
+        }
+        StringBuilder cmd = new StringBuilder();
+        cmd.append(stagePrefix);
+        cmd.append("if [ ! -f /data/bbkcore/theme/nav_assist.dex ]; then echo ERR: nav_assist.dex missing; exit 1; fi; ");
+        cmd.append("app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper ");
+        cmd.append(MainDeployHelper.singleQuote(op)).append(' ');
+        cmd.append(MainDeployHelper.singleQuote(table)).append(' ');
+        cmd.append(MainDeployHelper.singleQuote(cleanKey));
+        if ("put".equals(op)) {
+            cmd.append(' ').append(MainDeployHelper.singleQuote(value == null ? "" : value));
+        }
+        cmd.append(" 2>&1");
+
+        setEditRun = true;
+        setEditPendingOp = op;
+        setEditPendingTable = table;
+        setEditPendingKey = cleanKey;
+        setEditUiState.setBusy(true);
+        setEditUiState.setStatusError(false);
+        setEditUiState.setStatusText(getString(R.string.setedit_working));
+        DiagLogger.log("SetEdit", "exec op=" + op + " " + table + "/" + cleanKey);
+        if (!apply(cmd.toString())) {
+            setEditRun = false;
+            setEditUiState.setBusy(false);
+            setEditUiState.setStatusError(true);
+            setEditUiState.setStatusText(getString(R.string.setedit_need_channel));
+            DiagLogger.log("SetEdit", "channel unavailable for " + op + " " + table + "/" + cleanKey);
+        }
+    }
+
+    private void setEditResult(boolean ok, Entry e) {
+        setEditRun = false;
+        if (setEditUiState == null) return;
+        setEditUiState.setBusy(false);
+        String out = (e != null && e.out != null) ? e.out.trim() : "";
+        boolean exactOk = ok && ("OK".equals(out) || out.endsWith("\nOK"));
+        if (exactOk) {
+            DiagLogger.log("SetEdit", "ok op=" + setEditPendingOp + " " + setEditPendingTable + "/" + setEditPendingKey);
+            setEditUiState.setStatusError(false);
+            setEditUiState.setStatusText(
+                    getString("delete".equals(setEditPendingOp) ? R.string.setedit_deleted : R.string.setedit_saved,
+                            setEditPendingTable + "/" + setEditPendingKey)
+            );
+            loadSetEditTable(setEditPendingTable);
+        } else {
+            DiagLogger.log("SetEdit", "fail op=" + setEditPendingOp + " " + setEditPendingTable + "/" + setEditPendingKey
+                    + " ok=" + ok + " out=" + (out.length() > 160 ? out.substring(0, 160) : out));
+            setEditUiState.setStatusError(true);
+            setEditUiState.setStatusText(out.isEmpty() ? getString(R.string.setedit_error) : out);
+        }
+    }
+
+    private java.util.Set<String> loadProtectedUnfreezeSet() {
+        java.util.Set<String> stored = prefs.getStringSet("unfreeze_pkgs", null);
+        return stored != null ? new java.util.HashSet<>(stored) : new java.util.HashSet<>();
+    }
+
+    private void saveProtectedUnfreezeSet(java.util.Set<String> set) {
+        prefs.edit().putStringSet("unfreeze_pkgs", new java.util.HashSet<>(set)).apply();
+    }
+
+    private void loadUnfreezeApps() {
+        if (unfreezeUiState == null) return;
+        unfreezeUiState.setLoadingApps(true);
+        final java.util.Set<String> prot = loadProtectedUnfreezeSet();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<UnfreezeAppItem> out = new java.util.ArrayList<>();
+                try {
+                    android.content.pm.PackageManager pm = getPackageManager();
+                    java.util.List<android.content.pm.ApplicationInfo> installed = pm.getInstalledApplications(0);
+                    for (android.content.pm.ApplicationInfo ai : installed) {
+                        if (ai == null || ai.packageName == null) continue;
+                        if (PKG.equals(ai.packageName)) continue;
+                        boolean isUser = (ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0
+                                || (ai.flags & android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+                        boolean isProt = prot.contains(ai.packageName);
+                        if (!isUser && !isProt) continue;
+                        String label = ai.packageName;
+                        try {
+                            CharSequence cs = pm.getApplicationLabel(ai);
+                            if (cs != null && cs.length() > 0) label = cs.toString();
+                        } catch (Throwable ignored) {}
+                        Bitmap iconBmp = null;
+                        try {
+                            Drawable d = pm.getApplicationIcon(ai);
+                            int sz = 96;
+                            Bitmap b = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
+                            Canvas cv = new Canvas(b);
+                            d.setBounds(0, 0, sz, sz);
+                            d.draw(cv);
+                            iconBmp = b;
+                        } catch (Throwable ignored) {}
+                        out.add(new UnfreezeAppItem(ai.packageName, label, ai.uid, false, isProt, iconBmp));
+                    }
+                    java.util.Collections.sort(out, new java.util.Comparator<UnfreezeAppItem>() {
+                        @Override public int compare(UnfreezeAppItem a, UnfreezeAppItem b) {
+                            if (a.getProtected() != b.getProtected()) return a.getProtected() ? -1 : 1;
+                            return a.getLabel().compareToIgnoreCase(b.getLabel());
+                        }
+                    });
+                } catch (Throwable ignored) {}
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        if (unfreezeUiState == null) return;
+                        unfreezeUiState.setApps(out);
+                        unfreezeUiState.setLoadingApps(false);
+                        refreshUnfreezeStatus();
+                    }
+                });
+            }
+        }, "gct-unfreeze-load").start();
+    }
+
+    private void refreshUnfreezeStatus() {
+        if (busy || unfreezeUiState == null) return;
+        unfreezeRun = true;
+        unfreezeAction = "scan";
+        unfreezeTargetPkg = "";
+        unfreezeUiState.setBusy(true);
+        unfreezeUiState.setStatusError(false);
+        unfreezeUiState.setStatusText(getString(R.string.unfreeze_scanning));
+        String cmd = "echo FROZEN_UIDS=$(grep -l '^1' /sys/fs/cgroup/apps/uid_*/pid_*/cgroup.freeze 2>/dev/null "
+                + "| sed -n 's/.*uid_\\([0-9]*\\)\\/.*/\\1/p' | sort -u | tr '\\n' ',')";
+        if (!apply(cmd)) {
+            unfreezeRun = false;
+            unfreezeUiState.setBusy(false);
+            unfreezeUiState.setStatusError(true);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_need_channel));
+        }
+    }
+
+    private static String unfreezeBoostSnippet(String qp, int uid) {
+        return "for f in /sys/fs/cgroup/apps/uid_" + uid + "/pid_*/cgroup.freeze "
+                + "/sys/fs/cgroup/apps/uid_" + uid + "/cgroup.freeze; do "
+                + "[ -w \"$f\" ] && echo 0 > \"$f\" 2>/dev/null; done; "
+                + "cmd deviceidle whitelist +" + qp + " >/dev/null 2>&1; "
+                + "cmd appops set " + qp + " RUN_IN_BACKGROUND allow >/dev/null 2>&1; "
+                + "cmd appops set " + qp + " RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; "
+                + "cmd appops set " + qp + " START_FOREGROUND allow >/dev/null 2>&1; "
+                + "cmd appops set " + qp + " WAKE_LOCK allow >/dev/null 2>&1; "
+                + "am set-standby-bucket " + qp + " active >/dev/null 2>&1; "
+                + "am set-inactive " + qp + " false >/dev/null 2>&1; "
+                + "pm unsuspend " + qp + " >/dev/null 2>&1; ";
+    }
+
+    private void runUnfreezeOne(String pkg, int uid) {
+        if (busy || unfreezeUiState == null) return;
+        unfreezeRun = true;
+        unfreezeAction = "one";
+        unfreezeTargetPkg = pkg;
+        unfreezeUiState.setBusy(true);
+        unfreezeUiState.setStatusError(false);
+        unfreezeUiState.setStatusText(getString(R.string.unfreeze_working));
+        String qp = MainDeployHelper.singleQuote(pkg);
+        String cmd = unfreezeBoostSnippet(qp, uid) + "echo UNFROZE_ONE=" + uid;
+        if (!apply(cmd)) {
+            unfreezeRun = false;
+            unfreezeUiState.setBusy(false);
+            unfreezeUiState.setStatusError(true);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_need_channel));
+        }
+    }
+
+    private void runUnfreezeAll() {
+        if (busy || unfreezeUiState == null) return;
+        java.util.List<UnfreezeAppItem> list = unfreezeUiState.getApps();
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (UnfreezeAppItem it : list) {
+            if (!it.getFrozen() && !it.getProtected()) continue;
+            count++;
+            sb.append(unfreezeBoostSnippet(MainDeployHelper.singleQuote(it.getPkg()), it.getUid()));
+        }
+        if (count == 0) return;
+        sb.append("echo UNFROZE_ALL=").append(count);
+        unfreezeRun = true;
+        unfreezeAction = "all";
+        unfreezeTargetPkg = "";
+        unfreezeUiState.setBusy(true);
+        unfreezeUiState.setStatusError(false);
+        unfreezeUiState.setStatusText(getString(R.string.unfreeze_working));
+        if (!apply(sb.toString())) {
+            unfreezeRun = false;
+            unfreezeUiState.setBusy(false);
+            unfreezeUiState.setStatusError(true);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_need_channel));
+        }
+    }
+
+    private void toggleUnfreezeProtect(String pkg, int uid, boolean protect) {
+        if (busy || unfreezeUiState == null) return;
+        java.util.Set<String> prot = loadProtectedUnfreezeSet();
+        if (protect) prot.add(pkg);
+        else prot.remove(pkg);
+        saveProtectedUnfreezeSet(prot);
+
+        java.util.List<UnfreezeAppItem> cur = unfreezeUiState.getApps();
+        java.util.List<UnfreezeAppItem> next = new java.util.ArrayList<>(cur.size());
+        for (UnfreezeAppItem it : cur) {
+            if (it.getPkg().equals(pkg)) {
+                next.add(it.copy(it.getPkg(), it.getLabel(), it.getUid(), protect ? false : it.getFrozen(), protect, it.getIcon()));
+            } else {
+                next.add(it);
+            }
+        }
+        java.util.Collections.sort(next, new java.util.Comparator<UnfreezeAppItem>() {
+            @Override public int compare(UnfreezeAppItem a, UnfreezeAppItem b) {
+                if (a.getProtected() != b.getProtected()) return a.getProtected() ? -1 : 1;
+                if (a.getFrozen() != b.getFrozen()) return a.getFrozen() ? -1 : 1;
+                return a.getLabel().compareToIgnoreCase(b.getLabel());
+            }
+        });
+        unfreezeUiState.setApps(next);
+
+        unfreezeRun = true;
+        unfreezeAction = "protect";
+        unfreezeTargetPkg = pkg;
+        unfreezeUiState.setBusy(true);
+        unfreezeUiState.setStatusError(false);
+        unfreezeUiState.setStatusText(getString(R.string.unfreeze_working));
+        String qp = MainDeployHelper.singleQuote(pkg);
+        String cmd;
+        String uidSync = buildUnfreezeUidsSyncSnippet(next);
+        if (protect) {
+            cmd = uidSync + unfreezeBoostSnippet(qp, uid) + "echo PROTECT_OK=" + qp;
+        } else {
+            cmd = uidSync + "cmd deviceidle whitelist -" + qp + " >/dev/null 2>&1; "
+                    + "cmd appops set " + qp + " RUN_IN_BACKGROUND default >/dev/null 2>&1; "
+                    + "cmd appops set " + qp + " RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; "
+                    + "cmd appops set " + qp + " START_FOREGROUND default >/dev/null 2>&1; "
+                    + "cmd appops set " + qp + " WAKE_LOCK default >/dev/null 2>&1; "
+                    + "echo UNPROTECT_OK=" + qp;
+        }
+        if (!apply(cmd)) {
+            unfreezeRun = false;
+            unfreezeUiState.setBusy(false);
+            unfreezeUiState.setStatusError(true);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_need_channel));
+        }
+    }
+
+    private String buildUnfreezeUidsSyncSnippet(java.util.List<UnfreezeAppItem> apps) {
+        StringBuilder uids = new StringBuilder();
+        for (UnfreezeAppItem it : apps) {
+            if (it.getProtected() && it.getUid() > 0) {
+                uids.append(it.getUid()).append("\\n");
+            }
+        }
+        if (uids.length() == 0) {
+            return "rm -f /data/bbkcore/theme/.gct_unfreeze.uids; ";
+        }
+        String ensureDaemon = "if [ -f /data/bbkcore/theme/nav_assist.dex ]; then "
+                + "np=$(pidof app_process app_process64 2>/dev/null); "
+                + "alive=0; for _p in $np; do grep -qa NavAssistDaemon /proc/$_p/cmdline 2>/dev/null && alive=1; done; "
+                + "if [ $alive = 0 ]; then "
+                + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon </dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & fi; fi; ";
+        return "printf '" + uids + "' > /data/bbkcore/theme/.gct_unfreeze.uids; " + ensureDaemon;
+    }
+
+    private void unfreezeResult(boolean ok, Entry e) {
+        unfreezeRun = false;
+        if (unfreezeUiState == null) return;
+        unfreezeUiState.setBusy(false);
+        if (!ok) {
+            DiagLogger.log("Unfreeze", "failed action=" + unfreezeAction + " pkg=" + unfreezeTargetPkg);
+            unfreezeUiState.setStatusError(true);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_need_channel));
+            return;
+        }
+        String out = (e != null && e.out != null) ? e.out : "";
+        if ("scan".equals(unfreezeAction)) {
+            java.util.HashSet<Integer> frozenUids = new java.util.HashSet<>();
+            int idx = out.indexOf("FROZEN_UIDS=");
+            if (idx >= 0) {
+                String tail = out.substring(idx + "FROZEN_UIDS=".length()).trim();
+                int nl = tail.indexOf('\n');
+                if (nl >= 0) tail = tail.substring(0, nl);
+                for (String tok : tail.split(",")) {
+                    String t = tok.trim();
+                    if (t.isEmpty()) continue;
+                    try { frozenUids.add(Integer.parseInt(t)); } catch (Throwable ignored) {}
+                }
+            }
+            java.util.List<UnfreezeAppItem> cur = unfreezeUiState.getApps();
+            java.util.List<UnfreezeAppItem> next = new java.util.ArrayList<>(cur.size());
+            int frozenCount = 0;
+            for (UnfreezeAppItem it : cur) {
+                boolean isF = frozenUids.contains(it.getUid());
+                if (isF) frozenCount++;
+                next.add(it.copy(it.getPkg(), it.getLabel(), it.getUid(), isF, it.getProtected(), it.getIcon()));
+            }
+            java.util.Collections.sort(next, new java.util.Comparator<UnfreezeAppItem>() {
+                @Override public int compare(UnfreezeAppItem a, UnfreezeAppItem b) {
+                    if (a.getProtected() != b.getProtected()) return a.getProtected() ? -1 : 1;
+                    if (a.getFrozen() != b.getFrozen()) return a.getFrozen() ? -1 : 1;
+                    return a.getLabel().compareToIgnoreCase(b.getLabel());
+                }
+            });
+            unfreezeUiState.setApps(next);
+            unfreezeUiState.setStatusError(false);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_scan_done_fmt, frozenCount));
+            DiagLogger.log("Unfreeze", "scan frozen=" + frozenCount);
+        } else if ("one".equals(unfreezeAction)) {
+            java.util.List<UnfreezeAppItem> cur = unfreezeUiState.getApps();
+            java.util.List<UnfreezeAppItem> next = new java.util.ArrayList<>(cur.size());
+            for (UnfreezeAppItem it : cur) {
+                next.add(it.getPkg().equals(unfreezeTargetPkg)
+                        ? it.copy(it.getPkg(), it.getLabel(), it.getUid(), false, it.getProtected(), it.getIcon())
+                        : it);
+            }
+            unfreezeUiState.setApps(next);
+            unfreezeUiState.setStatusError(false);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_done_one_fmt, unfreezeTargetPkg));
+        } else if ("all".equals(unfreezeAction)) {
+            java.util.List<UnfreezeAppItem> cur = unfreezeUiState.getApps();
+            java.util.List<UnfreezeAppItem> next = new java.util.ArrayList<>(cur.size());
+            for (UnfreezeAppItem it : cur) {
+                next.add(it.getFrozen()
+                        ? it.copy(it.getPkg(), it.getLabel(), it.getUid(), false, it.getProtected(), it.getIcon())
+                        : it);
+            }
+            unfreezeUiState.setApps(next);
+            unfreezeUiState.setStatusError(false);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_done_all));
+        } else {
+            unfreezeUiState.setStatusError(false);
+            unfreezeUiState.setStatusText(getString(R.string.unfreeze_done_saved));
         }
     }
 
@@ -1358,6 +1951,17 @@ public class Main extends ComponentActivity {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}
         mainUiState.setVersionName(ver != null ? ver : "");
+        String navHash = assetNavDexSha256();
+        String navVer = (navHash != null && navHash.length() >= 8) ? ("dex-" + navHash.substring(0, 8)) : "dex";
+        mainUiState.setNavDaemonVersion(navVer);
+        String gcVer = "";
+        try {
+            gcVer = getPackageManager().getPackageInfo("com.vivo.gamecube", 0).versionName;
+        } catch (Throwable ignored) {}
+        String eng = (gcVer != null && !gcVer.isEmpty())
+                ? ("gctw v2 · Game Cube " + gcVer)
+                : "gctw v2";
+        mainUiState.setEngineVersion(eng);
         mainUiState.setCurrentLang(LocaleHelper.getLang(this));
 
         ComposeHosts.mountMainShell(this, mainUiState, new MainShellCallbacks() {
@@ -1433,6 +2037,21 @@ public class Main extends ComponentActivity {
             @Override
             public void onOpenModules() {
                 startActivity(new Intent(Main.this, ModulesActivity.class));
+            }
+
+            @Override
+            public void onOpenUnfreeze() {
+                startActivity(new Intent(Main.this, UnfreezeActivity.class));
+            }
+
+            @Override
+            public void onOpenSetEdit() {
+                startActivity(new Intent(Main.this, SetEditActivity.class));
+            }
+
+            @Override
+            public void onOpenDoublePower() {
+                startActivity(new Intent(Main.this, DoublePowerSettingsActivity.class));
             }
 
             @Override
@@ -1580,12 +2199,13 @@ public class Main extends ComponentActivity {
                 final java.io.File stage;
                 try {
                     stage = stageNavDexFile();
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    DiagLogger.log("NavDex", "stageNavDex failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
                     return;
                 }
                 final String qStage = MainDeployHelper.singleQuote(stage.getAbsolutePath());
-                final String cmd = "if [ -f /data/bbkcore/theme/.gct_nav.on ] || [ -f /data/bbkcore/theme/.gct_apk.on ]; then "
-                        + "pkill -f \"[N]avAssistDaemon\" >/dev/null 2>&1; sleep 0.4; "
+                final String cmd = "if [ -f /data/bbkcore/theme/.gct_nav.on ] || [ -f /data/bbkcore/theme/.gct_apk.on ] || [ -s /data/bbkcore/theme/.gct_unfreeze.uids ]; then "
+                        + MainDeployHelper.KILL_NAV_DAEMON + "sleep 0.4; "
                         + "rm -f /data/bbkcore/theme/nav_assist.dex "
                         + "&& cp " + qStage + " /data/bbkcore/theme/nav_assist.dex "
                         + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
@@ -4264,7 +4884,7 @@ public class Main extends ComponentActivity {
                 + "cmd appops set " + pkg + " BOOT_COMPLETED allow >/dev/null 2>&1;"
                 + "am set-inactive " + pkg + " false >/dev/null 2>&1;"
                 + "[ -f /data/bbkcore/forbidBgStartAppsName.txt ] && sed -i '/" + pkg + "/d' /data/bbkcore/forbidBgStartAppsName.txt 2>/dev/null;"
-                + "settings put system vivo_game_keep_alive 1 >/dev/null 2>&1;"
+                + MainDeployHelper.settingsPutCmd("system", "vivo_game_keep_alive", "1") + " >/dev/null 2>&1;"
                 + "echo DOZE=$(cmd deviceidle whitelist =" + pkg + " 2>/dev/null);"
                 + "echo BGOP=$(appops get " + pkg + " RUN_ANY_IN_BACKGROUND 2>/dev/null)";
     }
@@ -4351,7 +4971,7 @@ public class Main extends ComponentActivity {
                 + "p=$(cat /data/bbkcore/theme/.gct_apk.pid 2>/dev/null); "
                 + "case $p in ''|*[!0-9]*) ;; *) kill $p 2>/dev/null ;; esac; fi; "
                 + "cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; "
-                + "settings put global system_navigation_wake_up_switch 1 2>&1; "
+                + MainDeployHelper.settingsPutCmd("global", "system_navigation_wake_up_switch", "1") + " 2>&1; "
                 + "for p in com.vivo.ai.copilot com.vivo.ai.copilot.shortcut.component com.vivo.ai.gptagent com.vivo.agent com.vivo.assistant com.vivo.launchercopilot com.vivo.voicewakeup com.vivo.voicerecognition; do "
                 + "pm enable \"$p\" >/dev/null 2>&1; done; "
                 + "echo STOCK_ASSIST_RESTORED";
@@ -4391,7 +5011,7 @@ public class Main extends ComponentActivity {
                 return;
             }
             String qStage = MainDeployHelper.singleQuote(stage.getAbsolutePath());
-            String cmd = "pkill -f \"[N]avAssistDaemon\" >/dev/null 2>&1; sleep 0.4; "
+            String cmd = MainDeployHelper.KILL_NAV_DAEMON + "sleep 0.4; "
                     + "rm -f /data/bbkcore/theme/nav_assist.dex "
                     + "&& cp " + qStage + " /data/bbkcore/theme/nav_assist.dex "
                     + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
@@ -4412,7 +5032,7 @@ public class Main extends ComponentActivity {
         } else {
             String cmd = "rm -f /data/bbkcore/theme/.gct_nav.on /data/bbkcore/theme/.gct_nav.pid; "
                     + "if [ ! -f /data/bbkcore/theme/.gct_apk.on ]; then "
-                    + "pkill -f \"[N]avAssistDaemon\" >/dev/null 2>&1; fi; "
+                    + MainDeployHelper.KILL_NAV_DAEMON + "fi; "
                     + "echo NAV_OFF";
             if (apply(cmd)) {
                 if (miscUiState != null) miscUiState.setAssistStatus("Перехват полоски отключён");
@@ -5448,8 +6068,9 @@ public class Main extends ComponentActivity {
             Settings.Secure.putString(cr, "gc_tune_cmd", body);
             published = body.equals(Settings.Secure.getString(cr, "gc_tune_cmd"));
         } catch (Throwable ignored) {}
-        if (!published && daemon && ChannelService.wakeSocket()) {
+        if (!published) {
             logStatus("нет WRITE_SECURE_SETTINGS — откройте шторку Game Cube для авто-выдачи");
+            DiagLogger.log("Channel", "gc_tune_cmd publish failed (no WRITE_SECURE_SETTINGS)");
         }
 
         Entry e = new Entry();
@@ -5543,6 +6164,8 @@ public class Main extends ComponentActivity {
         if (aboutImgRun) aboutPhotoResult(ok, e);
         if (customStrRun) customStringsResult(ok, e);
         if (miscRun) miscResult(ok, e);
+        if (unfreezeRun) unfreezeResult(ok, e);
+        if (setEditRun) setEditResult(ok, e);
         if (sysTweaksRun) sysTweaksResult(ok, e);
         if (moduleRun) moduleResult(ok, e);
         if (ok && !compatRun) {

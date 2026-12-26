@@ -11,20 +11,30 @@ import android.os.Looper;
 import android.os.Parcel;
 import android.os.Process;
 import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
 import android.view.InputChannel;
 import android.view.InputEvent;
 import android.view.InputEventReceiver;
 import android.view.MotionEvent;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -44,6 +54,7 @@ public class NavAssistDaemon {
     private static final String MONITOR_NAME = "gct-nav-assist";
     private static final String NAV_FLAG = "/data/bbkcore/theme/.gct_nav.on";
     private static final String NAV_PID = "/data/bbkcore/theme/.gct_nav.pid";
+    private static final String UNFREEZE_UIDS = "/data/bbkcore/theme/.gct_unfreeze.uids";
     private static final String TARGET_FILE = "/data/bbkcore/theme/.gct_nav.target";
     private static final String LOCK_FILE = "/data/bbkcore/theme/.gct_nav.lock";
 
@@ -941,6 +952,224 @@ public class NavAssistDaemon {
         }
     }
 
+    private static long lastUnfreezeMtime = -1L;
+    private static int[] cachedUnfreezeUids = new int[0];
+
+    private static int[] loadUnfreezeUids() {
+        File f = new File(UNFREEZE_UIDS);
+        if (!f.isFile()) {
+            lastUnfreezeMtime = -1L;
+            cachedUnfreezeUids = new int[0];
+            return cachedUnfreezeUids;
+        }
+        long mt = f.lastModified();
+        if (mt == lastUnfreezeMtime) return cachedUnfreezeUids;
+        java.util.ArrayList<Integer> list = new java.util.ArrayList<>();
+        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String s = line.trim();
+                if (s.isEmpty()) continue;
+                try {
+                    int u = Integer.parseInt(s);
+                    if (u > 0) list.add(u);
+                } catch (Throwable badLine) {
+                    log("UNFREEZE_UID_BAD line=" + s);
+                }
+            }
+        } catch (Throwable t) {
+            log("UNFREEZE_UIDS_ERR " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        int[] out = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) out[i] = list.get(i);
+        lastUnfreezeMtime = mt;
+        cachedUnfreezeUids = out;
+        return out;
+    }
+
+    private static final int UNFREEZE_RESCAN_MS = 10_000;
+    private static final byte[] ZERO_BYTE = new byte[] { '0' };
+    private static final int EV_POLL_MASK = OsConstants.POLLPRI | OsConstants.POLLERR;
+    private static final int EV_WAKE_MASK = EV_POLL_MASK | OsConstants.POLLHUP | OsConstants.POLLNVAL;
+    private static volatile boolean unfreezeThreadStarted = false;
+    private static String lastThawErr = "";
+
+    private static final class CgroupWatch {
+        final String dir;
+        final int uid;
+        final String tag;
+        final FileDescriptor evFd;
+        final byte[] buf = new byte[128];
+        int burstCount;
+        long burstWindowStart;
+
+        CgroupWatch(String dir, int uid, String tag, FileDescriptor evFd) {
+            this.dir = dir;
+            this.uid = uid;
+            this.tag = tag;
+            this.evFd = evFd;
+        }
+    }
+
+    private static void closeFdQuietly(FileDescriptor fd) {
+        if (fd == null) return;
+        try {
+            Os.close(fd);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void logThawErrOnce(String key, Throwable t) {
+        if (!key.equals(lastThawErr)) {
+            lastThawErr = key;
+            log(key + ": " + t.getMessage());
+        }
+    }
+
+    private static boolean checkAndThaw(CgroupWatch w) {
+        try {
+            Os.lseek(w.evFd, 0, OsConstants.SEEK_SET);
+            int n = Os.read(w.evFd, w.buf, 0, w.buf.length);
+            if (n <= 0) return false;
+            String text = new String(w.buf, 0, n, StandardCharsets.US_ASCII);
+            if (text.contains("frozen 1")) {
+                long now = SystemClock.uptimeMillis();
+                if (now - w.burstWindowStart > 100L) {
+                    w.burstWindowStart = now;
+                    w.burstCount = 0;
+                }
+                w.burstCount++;
+                FileDescriptor fz = Os.open(w.dir + "/cgroup.freeze", OsConstants.O_WRONLY, 0);
+                try {
+                    Os.write(fz, ZERO_BYTE, 0, ZERO_BYTE.length);
+                } finally {
+                    closeFdQuietly(fz);
+                }
+                lastThawErr = "";
+                log("UNFROZE uid=" + w.uid + " " + w.tag);
+                if (w.burstCount > 5) {
+                    SystemClock.sleep(50L);
+                }
+            }
+            return true;
+        } catch (ErrnoException ex) {
+            if (ex.errno != OsConstants.ENOENT && ex.errno != OsConstants.ENODEV && ex.errno != OsConstants.EBADF) {
+                logThawErrOnce("UNFREEZE_POLL_ERR uid=" + w.uid + " " + w.tag + " errno=" + ex.errno, ex);
+            }
+            return false;
+        } catch (Throwable t) {
+            logThawErrOnce("UNFREEZE_POLL_ERR uid=" + w.uid + " " + w.tag + " " + t.getClass().getSimpleName(), t);
+            return false;
+        }
+    }
+
+    private static void addWatchIfMissing(Map<String, CgroupWatch> watches, HashSet<String> seen,
+                                          String dir, int uid, String tag) {
+        seen.add(dir);
+        if (watches.containsKey(dir)) return;
+        File evFile = new File(dir, "cgroup.events");
+        if (!evFile.isFile()) return;
+        FileDescriptor fd = null;
+        try {
+            fd = Os.open(evFile.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+            CgroupWatch w = new CgroupWatch(dir, uid, tag, fd);
+            if (checkAndThaw(w)) {
+                watches.put(dir, w);
+            } else {
+                closeFdQuietly(fd);
+            }
+        } catch (Throwable t) {
+            closeFdQuietly(fd);
+            logThawErrOnce("UNFREEZE_OPEN_ERR uid=" + uid + " " + tag + " " + t.getClass().getSimpleName(), t);
+        }
+    }
+
+    private static void rescanUnfreezeWatches(Map<String, CgroupWatch> watches) {
+        int[] uids = loadUnfreezeUids();
+        HashSet<String> seen = new HashSet<>();
+        for (int u : uids) {
+            File uidDir = new File("/sys/fs/cgroup/apps/uid_" + u);
+            if (!uidDir.isDirectory()) continue;
+            addWatchIfMissing(watches, seen, uidDir.getAbsolutePath(), u, "uid");
+            File[] children = uidDir.listFiles();
+            if (children == null) continue;
+            for (File ch : children) {
+                if (ch.isDirectory() && ch.getName().startsWith("pid_")) {
+                    addWatchIfMissing(watches, seen, ch.getAbsolutePath(), u, ch.getName());
+                }
+            }
+        }
+        ArrayList<String> drop = new ArrayList<>();
+        for (String k : watches.keySet()) {
+            if (!seen.contains(k)) drop.add(k);
+        }
+        for (String k : drop) {
+            CgroupWatch w = watches.remove(k);
+            if (w != null) closeFdQuietly(w.evFd);
+        }
+    }
+
+    private static void ensureUnfreezeWatcher() {
+        if (unfreezeThreadStarted) return;
+        unfreezeThreadStarted = true;
+        Thread wt = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Map<String, CgroupWatch> watches = new LinkedHashMap<>();
+                long nextScan = 0L;
+                log("UNFREEZE_POLLPRI_UP");
+                while (true) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now >= nextScan) {
+                        try {
+                            rescanUnfreezeWatches(watches);
+                        } catch (Throwable t) {
+                            logThawErrOnce("UNFREEZE_RESCAN_ERR " + t.getClass().getSimpleName(), t);
+                        }
+                        nextScan = now + UNFREEZE_RESCAN_MS;
+                    }
+                    if (watches.isEmpty()) {
+                        SystemClock.sleep(UNFREEZE_RESCAN_MS);
+                        continue;
+                    }
+                    List<CgroupWatch> snap = new ArrayList<>(watches.values());
+                    StructPollfd[] pfds = new StructPollfd[snap.size()];
+                    for (int i = 0; i < snap.size(); i++) {
+                        StructPollfd p = new StructPollfd();
+                        p.fd = snap.get(i).evFd;
+                        p.events = (short) EV_POLL_MASK;
+                        pfds[i] = p;
+                    }
+                    int ready;
+                    try {
+                        int timeout = (int) Math.max(100L, Math.min(UNFREEZE_RESCAN_MS, nextScan - SystemClock.uptimeMillis()));
+                        ready = Os.poll(pfds, timeout);
+                    } catch (ErrnoException ex) {
+                        if (ex.errno == OsConstants.EINTR) continue;
+                        logThawErrOnce("UNFREEZE_OS_POLL_ERR errno=" + ex.errno, ex);
+                        SystemClock.sleep(1000L);
+                        continue;
+                    } catch (Throwable t) {
+                        logThawErrOnce("UNFREEZE_OS_POLL_ERR " + t.getClass().getSimpleName(), t);
+                        SystemClock.sleep(1000L);
+                        continue;
+                    }
+                    if (ready <= 0) continue;
+                    for (int i = 0; i < pfds.length; i++) {
+                        if ((pfds[i].revents & EV_WAKE_MASK) == 0) continue;
+                        CgroupWatch w = snap.get(i);
+                        if (!checkAndThaw(w)) {
+                            closeFdQuietly(w.evFd);
+                            watches.remove(w.dir);
+                        }
+                    }
+                }
+            }
+        }, "gct-unfreeze");
+        wt.setDaemon(true);
+        wt.start();
+    }
+
     private static void startSupervisor(final int pid) {
         Thread t = new Thread(new Runnable() {
             @Override
@@ -953,11 +1182,12 @@ public class NavAssistDaemon {
                     try {
                         boolean wantNav = new File(NAV_FLAG).exists();
                         boolean wantApk = new File(APK_FLAG).exists();
+                        boolean wantUnfreeze = loadUnfreezeUids().length > 0;
 
                         syncPidFile(NAV_PID, wantNav, pid);
                         syncPidFile(APK_PID, wantApk, pid);
 
-                        if (!wantNav && !wantApk) {
+                        if (!wantNav && !wantApk && !wantUnfreeze) {
                             log("NO_FLAGS -> exit");
                             disposeApkIntercept();
                             Handler h = mainHandler;
@@ -966,6 +1196,10 @@ public class NavAssistDaemon {
                             });
                             Runtime.getRuntime().halt(0);
                             return;
+                        }
+
+                        if (wantUnfreeze) {
+                            ensureUnfreezeWatcher();
                         }
 
                         if (wantNav && !navActive) {
@@ -1056,9 +1290,13 @@ public class NavAssistDaemon {
 
         boolean wantNav = new File(NAV_FLAG).exists();
         boolean wantApk = new File(APK_FLAG).exists();
-        if (!wantNav && !wantApk) {
+        boolean wantUnfreeze = loadUnfreezeUids().length > 0;
+        if (!wantNav && !wantApk && !wantUnfreeze) {
             log("NO_FLAGS_ON_START exit");
             return;
+        }
+        if (wantUnfreeze) {
+            ensureUnfreezeWatcher();
         }
 
         syncPidFile(NAV_PID, wantNav, pid);
