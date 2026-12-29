@@ -188,13 +188,10 @@ final class MainCommandsHelper {
         sb.append("SRC=").append(ctx.getExternalFilesDir(null).getAbsolutePath()).append("/icons;");
         sb.append("TD=/data/bbkcore/theme;");
         sb.append("LOCK=$TD/.icons_gctune_lock;");
-        // Stale locks must die: the lock is a directory and the old "find
-        // -mmin -delete" probe is not supported by every toybox build, which
-        // left "предыдущая установка ещё идёт" hanging forever. Age is checked
-        // with stat/date (both always available), stale (>3 min) is removed.
+        // Stale locks must die: age checked with stat/date; stale (>60s) is removed.
         sb.append("if ! mkdir $LOCK 2>/dev/null; then ");
         sb.append("ts=$(stat -c %Y $LOCK 2>/dev/null); now=$(date +%s); ");
-        sb.append("if [ -n \"$ts\" ] && [ $((now-ts)) -gt 180 ]; then ");
+        sb.append("if [ -n \"$ts\" ] && [ $((now-ts)) -gt 60 ]; then ");
         sb.append("rm -rf $LOCK 2>/dev/null; mkdir $LOCK 2>/dev/null || { echo BUSY; exit 0; }; ");
         sb.append("else echo BUSY; exit 0; fi; fi;");
         sb.append("trap 'rmdir $LOCK 2>/dev/null' EXIT;");
@@ -203,26 +200,21 @@ final class MainCommandsHelper {
         // 1) stage the new icons first so nothing is half-swapped if we bail out
         sb.append("NEW=$TD/.icons_gctune_new;");
         sb.append("rm -rf $NEW 2>/dev/null; mkdir -p $NEW;");
-        sb.append("for f in \"$SRC\"/*.png; do [ -f \"$f\" ] && cp \"$f\" $NEW/ 2>&1 || true; done;");
+        sb.append("cp \"$SRC\"/*.png $NEW/ 2>&1 || true;");
         sb.append("[ -n \"$(ls -A $NEW)\" ] || { echo NO_ICONS; rm -rf $NEW; exit 0; };");
         // 2) The launcher keys its icon cache on theme_icons_style_explore —
         // without a flip it keeps serving the OLD bitmaps for already-cached
-        // apps and only "new" icons get recolored (that is why recoloring was
-        // partial). Origin Icons purges the cache the same way: empty the icon
-        // dir, flip the style around restarts, THEN install the icons and
-        // restart once more. The user's own style value is restored at the end
-        // (one more observer reload, now with the new icons in place).
-        sb.append("OLD=$(settings get system theme_icons_style_explore 2>/dev/null);");
+        // apps and only "new" icons get recolored. Empty the icon dir, flip
+        // the style around restarts, install the icons, bump the colors
+        // timestamp, and restore the user's style for the final reload.
+        sb.append("OLD=$(settings get global theme_icons_style_explore 2>/dev/null);");
+        sb.append("[ -n \"$OLD\" ] && [ \"$OLD\" != null ] || OLD=$(settings get system theme_icons_style_explore 2>/dev/null);");
         sb.append("rm -rf $TD/icons 2>/dev/null;");
-        sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || echo SET_STYLE_FAIL;");
-        sb.append(MainDeployHelper.settingsPutCmd("global", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || true;");
-        sb.append("am force-stop com.bbk.launcher2;");
-        sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
-        sb.append("echo FLIP=$(settings get system theme_icons_style_explore 2>/dev/null);");
-        sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "2")).append(" >/dev/null 2>&1 || true;");
+        sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "2")).append(" >/dev/null 2>&1 || echo SET_STYLE_FAIL;");
         sb.append(MainDeployHelper.settingsPutCmd("global", "theme_icons_style_explore", "2")).append(" >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; sleep 1;");
+        sb.append("echo FLIP=$(settings get global theme_icons_style_explore 2>/dev/null);");
         sb.append(MainDeployHelper.settingsPutCmd("system", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || true;");
         sb.append(MainDeployHelper.settingsPutCmd("global", "theme_icons_style_explore", "1")).append(" >/dev/null 2>&1 || true;");
         sb.append("am force-stop com.bbk.launcher2;");
@@ -230,17 +222,17 @@ final class MainCommandsHelper {
         // 4) install the new icons while the launcher just reloaded with an
         // empty theme dir, then bring it up for real
         sb.append("mkdir -p $TD/icons 2>&1 || echo MKDIR_ICONS_FAIL;");
-        sb.append("for f in $NEW/*.png; do [ -f \"$f\" ] && cp \"$f\" $TD/icons/ 2>&1 || echo \"CP_ICON_FAIL:$f\"; done;");
+        sb.append("cp $NEW/*.png $TD/icons/ 2>&1 || echo CP_ICON_FAIL;");
         sb.append("rm -rf $NEW;");
         sb.append("chmod -R 777 $TD/icons 2>&1 || echo CHMOD_ICONS_FAIL;");
         sb.append("restorecon -RF $TD/icons 2>&1 || echo RESTORECON_ICONS_FAIL;");
         sb.append("N=$(ls $TD/icons 2>/dev/null | wc -l);");
+        sb.append("TS=$(date +%s000); ");
+        sb.append("{ [ -f /data/bbkcore/theme/nav_assist.dex ] && app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put system theme_icons_colors_changed_explore \"$TS\" || settings put system theme_icons_colors_changed_explore \"$TS\"; } >/dev/null 2>&1 || true;");
         sb.append("if [ -n \"$OLD\" ] && [ \"$OLD\" != null ]; then ");
-        sb.append("if [ -f /data/bbkcore/theme/nav_assist.dex ]; then ");
-        sb.append("app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put system theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; ");
-        sb.append("app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put global theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; ");
-        sb.append("else settings put system theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; ");
-        sb.append("settings put global theme_icons_style_explore \"$OLD\" >/dev/null 2>&1; fi; fi;");
+        sb.append("{ [ -f /data/bbkcore/theme/nav_assist.dex ] && app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put system theme_icons_style_explore \"$OLD\" || settings put system theme_icons_style_explore \"$OLD\"; } >/dev/null 2>&1 || true;");
+        sb.append("{ [ -f /data/bbkcore/theme/nav_assist.dex ] && app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put global theme_icons_style_explore \"$OLD\" || settings put global theme_icons_style_explore \"$OLD\"; } >/dev/null 2>&1 || true;");
+        sb.append("fi;");
         sb.append("am force-stop com.bbk.launcher2;");
         sb.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1;");
         sb.append("sleep 2;");

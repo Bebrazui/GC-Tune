@@ -15,7 +15,7 @@ import android.widget.Toast;
  * https://github.com/dima2220/VivoWalletToMirPay
  */
 public class DoublePowerActivity extends Activity {
-    static final String PREFS = "gct";
+    static final String PREFS = "gctune_m3";
     static final String KEY_ENABLED = "double_power_on";
     static final String KEY_MODE = "double_power_mode";
     static final String KEY_PKG = "double_power_pkg";

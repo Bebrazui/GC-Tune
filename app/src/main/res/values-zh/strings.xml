@@ -419,4 +419,8 @@
     <string name="dp_no_app">未选择应用</string>
     <string name="dp_app_missing">未找到：%1$s</string>
     <string name="dp_launch_err">执行失败</string>
+    <string name="compat_sub_unsupported_gc_ver">不支持 Game Cube %1$s。需要 15.0.00 至 15.0.09.01（不含）之间的版本。</string>
+    <string name="chan_no_response">无响应 — 请拉出游戏魔盒侧边栏</string>
+    <string name="chan_cmd_sent_game">命令已发送 — 请打开游戏模式…</string>
+    <string name="chan_no_write_secure">缺少 WRITE_SECURE_SETTINGS — 请拉出游戏魔盒侧边栏以自动授权</string>
 </resources>

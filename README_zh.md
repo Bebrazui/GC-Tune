@@ -43,16 +43,30 @@
 
 ---
 
+## 工作原理
+
+GC Tune **并未**使用 `Game Cube` 的官方或常规 IPC 接口。
+
+- `com.vivo.gamecube` 以 `uid 1000`（`system`）身份运行。
+- 在受影响版本（`15.0.00` 至 `< 15.0.09.01`）中，拉出侧边栏读取当前窗口/FPS 状态时，未转义的窗口标题会被传入 `/system/bin/sh -c`（`ProcessBuilder`）。
+- GC Tune 借由自身窗口标题拉起轻量级本地 `uid 1000` 守护进程（`127.0.0.1:19998`），此后通过 `Settings.Secure`（`gc_tune_cmd`）读取命令并通过 broadcast ACK 返回结果。
+- 在 `15.0.09.01_ex` 和 `15.0.09.02_de` 中，vivo 移除了 `classes3.dex` 里的 `/system/bin/sh -c` 调用并改为直接 `ProcessBuilder(List<String>)`，修复了该漏洞。
+
+---
+
 ## 兼容性
 
 **已确认支持机型：** `vivo X200 Pro (国行)`、`vivo X300`、`vivo X300 Pro (国行)`、`vivo X300 Ultra`、`vivo X500`、`iQOO Neo 10 (国行 / 国际版)`、`iQOO Neo 10R`、`iQOO Neo 11`、`iQOO Neo9S Pro+`。
 
 > **注意：** 是否可用在很大程度上取决于 **系统版本（OriginOS / Funtouch OS）** 和 **游戏魔盒版本**，而不仅仅是机型。同一款机型在不同系统或安全补丁版本上的表现可能不同。
 
+> **警告 — 请勿将游戏魔盒更新到 `15.0.09.01_ex` / `15.0.09.02_de` 及以上版本！** vivo 在 `15.0.09.01_ex` 和 `15.0.09.02_de` 的 `classes3.dex` 中移除了 `/system/bin/sh` 调用，导致 `uid 1000` 通道失效。请在 **vivo 应用商店**（`com.bbk.appstore`）关闭自动更新，或执行 `pm suspend --user 0 com.bbk.appstore` 暂停商店。
+
 | 环境 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| **OriginOS 6 / 7 + 游戏魔盒 15.x** | 已验证 | 拉出游戏侧边栏后，**必须点击性能/帧率（FPS）面板**才能触发 `uid 1000` 提权。 |
-| **游戏魔盒 14.x** | 受限 / 未验证 | 部分 14.x 版本侧边栏不会触发 `SurfaceFlinger` 命令执行，可使用应用内兼容性横幅实测。 |
+| **OriginOS 6 / 7 + 游戏魔盒 `15.0.00` – `< 15.0.09.01`** | 支持 | 拉出游戏侧边栏后，**必须点击性能/帧率（FPS）面板**才能触发 `uid 1000` 提权。 |
+| **游戏魔盒 `15.0.09.01_ex` / `15.0.09.02_de` 及以上** | **不支持（已修复）** | `classes3.dex` 已移除 `/system/bin/sh`，请勿更新。 |
+| **游戏魔盒 `14.x` 及以下** | 不支持 | 侧边栏无法触发 `uid 1000` 通道。 |
 | **非 vivo / 无游戏魔盒设备** | 不支持 | 依赖以 `uid 1000` 运行的 `com.vivo.gamecube`。 |
 
 ---

@@ -419,4 +419,8 @@
     <string name="dp_no_app">No app selected</string>
     <string name="dp_app_missing">Not found: %1$s</string>
     <string name="dp_launch_err">Action failed</string>
+    <string name="compat_sub_unsupported_gc_ver">Game Cube %1$s is not supported. Requires 15.0.00 up to (but not including) 15.0.09.01.</string>
+    <string name="chan_no_response">No response — pull the Game Cube sidebar</string>
+    <string name="chan_cmd_sent_game">Command sent — open Game Mode…</string>
+    <string name="chan_no_write_secure">Missing WRITE_SECURE_SETTINGS — pull the Game Cube sidebar to auto-grant</string>
 </resources>

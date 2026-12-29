@@ -419,4 +419,8 @@
     <string name="dp_no_app">Chưa chọn ứng dụng</string>
     <string name="dp_app_missing">Không tìm thấy: %1$s</string>
     <string name="dp_launch_err">Không thể thực hiện</string>
+    <string name="compat_sub_unsupported_gc_ver">Game Cube %1$s không được hỗ trợ. Cần phiên bản từ 15.0.00 đến trước 15.0.09.01.</string>
+    <string name="chan_no_response">Không có phản hồi — hãy mở thanh bên Game Cube</string>
+    <string name="chan_cmd_sent_game">Đã gửi lệnh — hãy mở chế độ trò chơi…</string>
+    <string name="chan_no_write_secure">Thiếu WRITE_SECURE_SETTINGS — mở thanh bên Game Cube để tự động cấp</string>
 </resources>

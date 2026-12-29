@@ -419,4 +419,8 @@
     <string name="dp_no_app">Приложение не выбрано</string>
     <string name="dp_app_missing">Не найдено: %1$s</string>
     <string name="dp_launch_err">Не удалось выполнить действие</string>
+    <string name="compat_sub_unsupported_gc_ver">Game Cube %1$s не поддерживается. Нужна версия от 15.0.00 до 15.0.09.01 (не включительно).</string>
+    <string name="chan_no_response">Нет ответа — откройте шторку Game Cube</string>
+    <string name="chan_cmd_sent_game">Команда отправлена — откройте режим игры…</string>
+    <string name="chan_no_write_secure">Нет WRITE_SECURE_SETTINGS — откройте шторку Game Cube для автовыдачи</string>
 </resources>

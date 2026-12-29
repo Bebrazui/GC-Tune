@@ -268,6 +268,8 @@ static String buildSettingsThemeXml(Context ctx, android.content.SharedPreferenc
                 java.util.List<String[]> targets = MainDeployHelper.resolveAboutImgTargets(ctx);
                 java.util.LinkedHashSet<String> written = new java.util.LinkedHashSet<>();
                 String[] prefixes = {"", "res/", "drawable/", "res/drawable/",
+                        "res/drawable-sw360dp-xxxhdpi/", "res/drawable-sw360dp-xxhdpi/",
+                        "res/drawable-sw360dp-xhdpi/", "res/drawable-sw360dp-hdpi/",
                         "drawable-sw360dp-xxxhdpi/", "drawable-sw360dp-xxhdpi/",
                         "drawable-xxxhdpi/", "drawable-xxhdpi/"};
                 for (String[] t : targets) {

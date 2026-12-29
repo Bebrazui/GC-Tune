@@ -478,8 +478,17 @@ final class IconsTinter {
         fgScale = Math.max(15, Math.min(150, fgScale));
         radiusPct = clamp(radiusPct);
 
-        // Canvas is fixed at standard 620x620.
-        // iconScale defaults to 100%. At 100%, shapeDimension fills SIZE (620px).
+        if (!bgEnabled) {
+            // Flat mode: render the full icon on the fixed canvas and tint it without adding a background tile.
+            Bitmap full = drawIcon(icon, 0f, 0f, SIZE, SIZE, SIZE);
+            if (full == null) return null;
+            Bitmap out = tintBitmap(full, tint, desat, lighten, strength, SIZE);
+            if (out != full) full.recycle();
+            return out;
+        }
+
+        // Canvas is fixed at standard SIZE x SIZE.
+        // iconScale defaults to 100%. At 100%, shapeDimension fills SIZE.
         // If scaled > 100%, canvas expands accordingly.
         float scaleFactor = iconScale / 100.0f;
         int shapeDimension = Math.round(SIZE * scaleFactor);
@@ -495,10 +504,7 @@ final class IconsTinter {
         float baseFgRatio = (shapeType == SHAPE_M3_SQUARE || shapeType == SHAPE_ROUNDED) ? 0.74f : 0.68f;
         float glyphTarget = shapeDimension * baseFgRatio * (fgScale / 100.0f);
 
-        // Effective background color for the shape:
-        // If bgEnabled is true, use custom bgColor.
-        // Otherwise, derive a sleek, dark harmonized container from the icon's tint.
-        int effectiveBgColor = bgEnabled ? bgColor : getToneBgColor(tint);
+        int effectiveBgColor = bgColor;
 
         // Extract glyph layer (or foreground from adaptive icon)
         Drawable fgSource = icon;
@@ -709,45 +715,6 @@ final class IconsTinter {
         int bgB = Math.round(24 + tb * 0.20f);
         return Color.rgb(Math.min(255, bgR), Math.min(255, bgG), Math.min(255, bgB));
     }
-
-    /**
-     * Generates an unconstrained launcher mask (solid black covering the full canvas).
-     * By filling the entire canvas with solid black (100% opacity), the OriginOS launcher
-     * does NOT apply its own hardware squircle/square clipping mask to the icon!
-     * The actual shape (Material 3 stars, flowers, hearts, circles, oversized scale)
-     * is already crisply and transparently rendered inside the PNG itself.
-     */
-    static Bitmap generateMask(int width, int height, int shapeType, int radiusPct, int iconScale) {
-        Bitmap out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(out);
-        float scaleFactor = iconScale / 100.0f;
-        int shapeDim = Math.round((width - 4) * scaleFactor);
-        float offset = (width - shapeDim) / 2.0f;
-        RectF r = new RectF(offset, offset, offset + shapeDim, offset + shapeDim);
-        Path shapePath = buildShapePath(shapeType, r, radiusPct);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xFF000000);
-        c.drawPath(shapePath, p);
-        return out;
-    }
-
-    /**
-     * Generates a shape-fitted background tile of given color.
-     */
-    static Bitmap generateBg(int width, int height, int shapeType, int radiusPct, int iconScale, int color) {
-        Bitmap out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(out);
-        float scaleFactor = iconScale / 100.0f;
-        int shapeDim = Math.round((width - 4) * scaleFactor);
-        float offset = (width - shapeDim) / 2.0f;
-        RectF r = new RectF(offset, offset, offset + shapeDim, offset + shapeDim);
-        Path shapePath = buildShapePath(shapeType, r, radiusPct);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(color);
-        c.drawPath(shapePath, p);
-        return out;
-    }
-
 
     /**
      * Generates a miniature shape thumbnail bitmap with outline and subtle fill for UI selectors.

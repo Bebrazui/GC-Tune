@@ -34,10 +34,17 @@ public final class ApkInterceptDaemon {
     private static final String TARGET_PKG = "com.poc.gctune";
     private static final String TARGET_ACT = "com.poc.gctune.ApkInstallerActivity";
 
+    private static final String ACTION_CONFIRM_INSTALL = "android.content.pm.action.CONFIRM_INSTALL";
+    private static final String EXTRA_SESSION_ID = "android.content.pm.extra.SESSION_ID";
+    private static final String SHELL_PKG = "com.android.shell";
+
     private static Object atm;
+    private static Object pkgInstaller;
     private static Method getTasksMethod;
     private static Method removeTaskMethod;
     private static int lastTaskId = -1;
+    private static int lastSessionId = -1;
+    private static long lastSessionMs = 0L;
     private static String lastUri = "";
     private static long lastHandleMs = 0L;
     private static long lastPollMs = 0L;
@@ -125,6 +132,13 @@ public final class ApkInterceptDaemon {
 
                 Intent src = ti.baseIntent;
                 String action = src.getAction();
+                if (ACTION_CONFIRM_INSTALL.equals(action)) {
+                    int sessionId = src.getIntExtra(EXTRA_SESSION_ID, -1);
+                    if (sessionId >= 0 && handleAdbConfirmSession(ti.taskId, sessionId)) {
+                        break;
+                    }
+                    continue;
+                }
                 Uri data = src.getData();
                 if (data == null) continue;
                 if (!Intent.ACTION_VIEW.equals(action) && !Intent.ACTION_INSTALL_PACKAGE.equals(action)) {
@@ -304,6 +318,79 @@ public final class ApkInterceptDaemon {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /**
+     * Auto-approves PackageInstaller confirmation sessions created by ADB
+     * (installInitiatingPackageName == com.android.shell or installerUid == 2000).
+     * Non-ADB sessions are left untouched for the normal confirmation UI.
+     */
+    private static boolean handleAdbConfirmSession(int taskId, int sessionId) {
+        long now = System.currentTimeMillis();
+        if (sessionId == lastSessionId && (now - lastSessionMs) < 3000L) {
+            return true;
+        }
+        try {
+            Object pi = getPackageInstaller();
+            if (pi == null) {
+                System.err.println("ADB_CONFIRM_FAIL sid=" + sessionId + " no_ipackageinstaller");
+                return false;
+            }
+            Object info = pi.getClass().getMethod("getSessionInfo", int.class).invoke(pi, sessionId);
+            if (!isAdbSession(info)) {
+                return false;
+            }
+            lastSessionId = sessionId;
+            lastSessionMs = now;
+            try {
+                if (removeTaskMethod != null) {
+                    removeTaskMethod.invoke(atm, taskId);
+                }
+            } catch (Throwable ignored) {}
+            killStockInstallerUi();
+            pi.getClass().getMethod("setPermissionsResult", int.class, boolean.class)
+                    .invoke(pi, sessionId, Boolean.TRUE);
+            System.out.println("ADB_CONFIRM_OK sid=" + sessionId);
+            return true;
+        } catch (Throwable t) {
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            System.err.println("ADB_CONFIRM_ERR sid=" + sessionId + " " + cause);
+            return false;
+        }
+    }
+
+    private static boolean isAdbSession(Object info) {
+        if (info == null) return false;
+        try {
+            Object initPkg = info.getClass().getField("installInitiatingPackageName").get(info);
+            if (SHELL_PKG.equals(initPkg)) return true;
+        } catch (Throwable ignored) {}
+        try {
+            Method m = info.getClass().getMethod("getInstallerPackageName");
+            if (SHELL_PKG.equals(m.invoke(info))) return true;
+        } catch (Throwable ignored) {}
+        try {
+            int uid = info.getClass().getField("mInstallerUid").getInt(info);
+            if (uid == 2000) return true;
+        } catch (Throwable ignored) {}
+        try {
+            int uid = info.getClass().getField("installerUid").getInt(info);
+            if (uid == 2000) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static Object getPackageInstaller() {
+        if (pkgInstaller != null) return pkgInstaller;
+        try {
+            Object pm = getServiceInterface("package", "android.content.pm.IPackageManager$Stub");
+            if (pm != null) {
+                pkgInstaller = pm.getClass().getMethod("getPackageInstaller").invoke(pm);
+            }
+        } catch (Throwable t) {
+            System.err.println("GET_PI_ERR " + t);
+        }
+        return pkgInstaller;
     }
 
     private static void writePid() {

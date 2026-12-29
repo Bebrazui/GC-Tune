@@ -43,16 +43,30 @@ Replace Chinese BlueLM Copilot on the nav bar with Gemini (or any assistant), re
 
 ---
 
+## How It Works
+
+GC Tune does **not** use an official or intended `Game Cube` IPC API.
+
+- `com.vivo.gamecube` runs under `uid 1000` (`system`).
+- In affected builds (`15.0.00` up to `< 15.0.09.01`), when the Game Cube sidebar polls the active window/FPS state, it passes an unsanitized window title into `/system/bin/sh -c` (`ProcessBuilder`).
+- GC Tune uses its own window title to bootstrap a lightweight local `uid 1000` wake daemon (`127.0.0.1:19998`), which then reads commands from `Settings.Secure` (`gc_tune_cmd`) and returns results via broadcast ACK.
+- In `15.0.09.01_ex` and `15.0.09.02_de`, Vivo removed the `/system/bin/sh -c` call from `classes3.dex` and switched `RuntimeUtils` to direct `ProcessBuilder(List<String>)`, patching the mechanism.
+
+---
+
 ## Compatibility
 
 **Confirmed working devices:** `vivo X200 Pro (CN)`, `vivo X300`, `vivo X300 Pro (CN)`, `vivo X300 Ultra`, `vivo X500`, `iQOO Neo 10 (CN / Global)`, `iQOO Neo 10R`, `iQOO Neo 11`, `iQOO Neo9S Pro+`.
 
 > **Important:** Compatibility depends heavily on your **OS version (OriginOS / Funtouch OS)** and **Game Cube build**, not only on the phone model. The same model may work or fail depending on the installed firmware/security patch.
 
+> **Warning — Do NOT update Game Cube to `15.0.09.01_ex` / `15.0.09.02_de` or newer!** Vivo removed the `/system/bin/sh` execution path in `15.0.09.01_ex` and `15.0.09.02_de` (`classes3.dex`), which permanently breaks the `uid 1000` channel. Disable auto-updates in **V-Appstore** (`com.bbk.appstore`) or suspend it via `pm suspend --user 0 com.bbk.appstore`.
+
 | Environment | Status | Notes |
 | :--- | :--- | :--- |
-| **OriginOS 6 / 7 + Game Cube 15.x** | Verified | Pull the Game Cube sidebar and **tap the Performance / FPS panel** to trigger `uid 1000`. |
-| **Game Cube 14.x** | Limited / Unverified | Some 14.x builds do not trigger `SurfaceFlinger` latency polling from the sidebar. Use the built-in compatibility banner in GC Tune to test your ROM. |
+| **OriginOS 6 / 7 + Game Cube `15.0.00` – `< 15.0.09.01`** | Supported | Pull the Game Cube sidebar and **tap the Performance / FPS panel** to trigger `uid 1000`. |
+| **Game Cube `15.0.09.01_ex` / `15.0.09.02_de` or newer** | **Not supported (Patched)** | Vivo removed `/system/bin/sh` in `classes3.dex`. Do not update Game Cube. |
+| **Game Cube `14.x` or older** | Not supported | Does not trigger the `uid 1000` channel from the sidebar. |
 | **Non-Vivo / Non-Game Cube devices** | Not supported | Requires `com.vivo.gamecube` running under `uid 1000`. |
 
 ---

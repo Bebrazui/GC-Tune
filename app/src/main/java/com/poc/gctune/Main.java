@@ -2579,7 +2579,7 @@ public class Main extends ComponentActivity {
             return;
         }
         themeRun = true;
-        themeStatus("Команда отправлена — откройте режим игры…", Ui.ACCENT);
+        themeStatus(getString(R.string.chan_cmd_sent_game), Ui.ACCENT);
         showHint();
         if (!apply(themeCommand())) {
             themeRun = false;
@@ -2700,14 +2700,14 @@ public class Main extends ComponentActivity {
         if (sbLighten != null) sbLighten.setValue(0f);
         if (sbStrength != null) sbStrength.setValue(100f);
         if (sbIconScale != null) sbIconScale.setValue(100f);
+        iconsDesat = 100;
+        iconsLighten = 0;
+        iconsStrength = 100;
         iconsScale = 100;
         iconsFgScale = 76;
         iconsRadius = 25;
         iconsShape = IconsTinter.SHAPE_ROUNDED;
         if (iconsUiState != null) {
-            iconsDesat = 100;
-            iconsLighten = 0;
-            iconsStrength = 100;
             iconsUiState.setDesat(100);
             iconsUiState.setLighten(0);
             iconsUiState.setStrength(100);
@@ -2967,9 +2967,10 @@ public class Main extends ComponentActivity {
                 // file up separately; mirror the fallback from IconPackEngine.
                 try {
                     File dialer = new File(dir, "com.android.dialer.TwelveKeyDialer.png");
-                    File contacts = new File(dir, "com.android.contacts.png");
-                    if (!dialer.exists() && contacts.exists()) {
-                        java.io.FileInputStream in = new java.io.FileInputStream(contacts);
+                    File srcDialer = new File(dir, "com.android.dialer.png");
+                    if (!srcDialer.exists()) srcDialer = new File(dir, "com.android.contacts.png");
+                    if (!dialer.exists() && srcDialer.exists()) {
+                        java.io.FileInputStream in = new java.io.FileInputStream(srcDialer);
                         java.io.FileOutputStream os = new java.io.FileOutputStream(dialer);
                         byte[] buf = new byte[8192];
                         int n;
@@ -3024,6 +3025,9 @@ public class Main extends ComponentActivity {
             Settings.Global.putInt(getContentResolver(), "theme_icons_style_explore", 1);
             Settings.Global.putInt(getContentResolver(), "theme_icons_style_explore", 2);
             Settings.Global.putInt(getContentResolver(), "theme_icons_style_explore", 1);
+            try {
+                Settings.System.putInt(getContentResolver(), "theme_icons_style_explore", 1);
+            } catch (Throwable ignored) {}
             // Map iconsScale (40-160%) to OriginOS desktop icon size: 0 (small), 1 (normal), 2 (large), 3 (huge)
             int originSize = (iconsScale <= 70) ? 0 : (iconsScale <= 95 ? 1 : (iconsScale <= 125 ? 2 : 3));
             try {
@@ -3040,8 +3044,11 @@ public class Main extends ComponentActivity {
     /** Puts the user's own icon style back after the recolor. */
     private void restoreIconsStyle(String old) {
         try {
-            Settings.Global.putInt(getContentResolver(), "theme_icons_style_explore",
-                    Integer.parseInt(old.trim()));
+            int val = Integer.parseInt(old.trim());
+            Settings.Global.putInt(getContentResolver(), "theme_icons_style_explore", val);
+            try {
+                Settings.System.putInt(getContentResolver(), "theme_icons_style_explore", val);
+            } catch (Throwable ignored) {}
             int originSize = (iconsScale <= 70) ? 0 : (iconsScale <= 95 ? 1 : (iconsScale <= 125 ? 2 : 3));
             try {
                 Settings.System.putInt(getContentResolver(), "current_desktop_iconsize", originSize);
@@ -4708,7 +4715,7 @@ public class Main extends ComponentActivity {
             return;
         }
         fontThemeRun = true;
-        fontStatus("Команда отправлена — откройте режим игры…", Ui.ACCENT);
+        fontStatus(getString(R.string.chan_cmd_sent_game), Ui.ACCENT);
         showFontHint();
         String cmd = fontCommand();
         if (!apply(cmd)) {
@@ -6069,7 +6076,7 @@ public class Main extends ComponentActivity {
             published = body.equals(Settings.Secure.getString(cr, "gc_tune_cmd"));
         } catch (Throwable ignored) {}
         if (!published) {
-            logStatus("нет WRITE_SECURE_SETTINGS — откройте шторку Game Cube для авто-выдачи");
+            logStatus(getString(R.string.chan_no_write_secure));
             DiagLogger.log("Channel", "gc_tune_cmd publish failed (no WRITE_SECURE_SETTINGS)");
         }
 
@@ -6188,7 +6195,7 @@ public class Main extends ComponentActivity {
             refreshCompatAsync();
         }
         resolveBridge(ok, e, "нет ответа от uid 1000");
-        if (!ok) toast("Нет ответа — откройте шторку Game Cube");
+        if (!ok) toast(getString(R.string.chan_no_response));
         refreshStatus();
     }
 

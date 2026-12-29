@@ -80,6 +80,7 @@ enum class CompatVerdict {
 enum class CompatBlocker(val critical: Boolean) {
     NO_GAMECUBE(true),
     GAMECUBE_WRONG_UID(true),
+    GAMECUBE_UNSUPPORTED_VERSION(true),
     PROBE_WRONG_UID(true),
     NO_WRITE_SECURE(true),
     DAEMON_DISABLED(true),
@@ -142,9 +143,29 @@ object DeviceCompat {
         }
     }
 
+    /**
+     * Supported Game Cube window: 15.0.00 <= version < 15.0.09.01 (strictly exclusive).
+     * 14.x does not trigger the channel; 15.0.09.01_ex / 15.0.09.02_de+ removed /system/bin/sh.
+     */
+    fun isSupportedGameCubeVersion(versionName: String, versionCode: Long): Boolean {
+        val nums = Regex("\\d+").findAll(versionName).map { it.value.toIntOrNull() ?: 0 }.toList()
+        if (nums.size >= 2) {
+            val a = nums[0]
+            val b = nums[1]
+            val c = nums.getOrElse(2) { 0 }
+            val d = nums.getOrElse(3) { 0 }
+            if (a != 15 || b != 0) return false
+            return c < 9 || (c == 9 && d < 1)
+        }
+        return versionCode in 1500000L until 1500901L
+    }
+
     fun resolveVerdict(snapshot: CompatSnapshot): CompatVerdict {
+        val unsupportedVer = snapshot.gameCubeInstalled &&
+            !isSupportedGameCubeVersion(snapshot.gameCubeVersion, snapshot.gameCubeVersionCode)
         val hardUnsupported = !snapshot.gameCubeInstalled ||
             (snapshot.gameCubeUid != -1 && snapshot.gameCubeUid != 1000) ||
+            unsupportedVer ||
             snapshot.probeState == CompatProbeState.FAILED_WRONG_UID
         return when {
             hardUnsupported -> CompatVerdict.HARD_UNSUPPORTED
@@ -281,6 +302,8 @@ object DeviceCompat {
                 add(CompatBlocker.NO_GAMECUBE)
             } else if (gcUid != -1 && gcUid != 1000) {
                 add(CompatBlocker.GAMECUBE_WRONG_UID)
+            } else if (!isSupportedGameCubeVersion(gcVer, gcCode)) {
+                add(CompatBlocker.GAMECUBE_UNSUPPORTED_VERSION)
             }
             if (probeState == CompatProbeState.FAILED_WRONG_UID) {
                 add(CompatBlocker.PROBE_WRONG_UID)
@@ -396,6 +419,10 @@ private fun blockerText(blocker: CompatBlocker, snapshot: CompatSnapshot): Strin
     return when (blocker) {
         CompatBlocker.NO_GAMECUBE -> stringResource(R.string.compat_sub_no_gamecube)
         CompatBlocker.GAMECUBE_WRONG_UID -> stringResource(R.string.compat_sub_not_uid1000, snapshot.gameCubeUid)
+        CompatBlocker.GAMECUBE_UNSUPPORTED_VERSION -> stringResource(
+            R.string.compat_sub_unsupported_gc_ver,
+            snapshot.gameCubeVersion.ifEmpty { snapshot.gameCubeVersionCode.toString() },
+        )
         CompatBlocker.PROBE_WRONG_UID -> stringResource(R.string.compat_sub_wrong_uid)
         CompatBlocker.NO_WRITE_SECURE -> stringResource(R.string.compat_blocker_no_write_secure)
         CompatBlocker.DAEMON_DISABLED -> stringResource(R.string.compat_blocker_daemon_off)
