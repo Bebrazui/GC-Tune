@@ -12,8 +12,8 @@ android {
         applicationId 'com.poc.gctune'
         minSdk 26
         targetSdk 30
-        versionCode 44
-        versionName '1.5.9'
+        versionCode 45
+        versionName '1.5.10'
     }
 
     compileOptions {
