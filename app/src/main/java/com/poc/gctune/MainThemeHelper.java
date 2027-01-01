@@ -297,12 +297,30 @@ static String buildSettingsThemeXml(Context ctx, android.content.SharedPreferenc
                     putZipBytes(zos, written, p + "about_phone_origin_os_img.png", pngBytes);
                     putZipBytes(zos, written, p + "about_phone_origin_os_img.webp", webpBytes);
                 }
-                // Replace stock blurred glow (*_bg) with a 1x1 transparent drawable
-                // so it doesn't bleed behind a custom banner.
+                // Replace stock blurred glow (*_bg) with a transparent drawable
+                // of the exact stock dimensions so Settings' yh.x.D() layout math
+                // keeps the model title offset intact.
                 java.util.List<String[]> bgTargets = MainDeployHelper.resolveAboutImgBgTargets(ctx);
                 if (!bgTargets.isEmpty()) {
+                    int bgW = 1440, bgH = 995;
+                    try {
+                        android.content.res.Resources sRes = ctx.getPackageManager()
+                                .getResourcesForApplication("com.android.settings");
+                        for (String[] t : bgTargets) {
+                            int id = sRes.getIdentifier(t[0], "drawable", "com.android.settings");
+                            if (id == 0) continue;
+                            android.graphics.BitmapFactory.Options bo = new android.graphics.BitmapFactory.Options();
+                            bo.inJustDecodeBounds = true;
+                            android.graphics.BitmapFactory.decodeResource(sRes, id, bo);
+                            if (bo.outWidth > 100 && bo.outHeight > 100) {
+                                bgW = bo.outWidth;
+                                bgH = bo.outHeight;
+                                break;
+                            }
+                        }
+                    } catch (Throwable ignored) {}
                     android.graphics.Bitmap blank = android.graphics.Bitmap.createBitmap(
-                            1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+                            bgW, bgH, android.graphics.Bitmap.Config.ARGB_8888);
                     java.io.ByteArrayOutputStream tPngOut = new java.io.ByteArrayOutputStream();
                     blank.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, tPngOut);
                     byte[] tPng = tPngOut.toByteArray();

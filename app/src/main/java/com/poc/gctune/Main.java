@@ -5024,6 +5024,10 @@ public class Main extends ComponentActivity {
                     + "&& chmod 444 /data/bbkcore/theme/nav_assist.dex "
                     + "&& touch /data/bbkcore/theme/.gct_nav.on "
                     + "&& rm -f " + qStage + "; "
+                    + "cur_a=$(settings get secure assistant 2>/dev/null); "
+                    + "cur_v=$(settings get secure voice_interaction_service 2>/dev/null); "
+                    + "if [ \"$cur_a\" = \"com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService\" ] && { [ -z \"$cur_v\" ] || [ \"$cur_v\" = \"null\" ]; }; then "
+                    + MainDeployHelper.settingsPutCmd("secure", "voice_interaction_service", "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService") + " >/dev/null 2>&1; fi; "
                     + "setsid app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / NavAssistDaemon "
                     + "</dev/null >/data/bbkcore/theme/.gct_nav.log 2>&1 & "
                     + "sleep 0.8; cat /data/bbkcore/theme/.gct_nav.log 2>&1";
@@ -5076,6 +5080,11 @@ public class Main extends ComponentActivity {
             sb.append("cmd role clear-role-holders --user 0 android.app.role.ASSISTANT 2>&1; ");
             sb.append("sleep 0.3; ");
             sb.append("cmd role add-role-holder --user 0 android.app.role.ASSISTANT ").append(pkg).append(" 2>&1; ");
+            if ("com.google.android.googlequicksearchbox".equals(pkg)) {
+                String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                sb.append(MainDeployHelper.settingsPutCmd("secure", "assistant", gsaVis)).append(" >/dev/null 2>&1; ");
+                sb.append(MainDeployHelper.settingsPutCmd("secure", "voice_interaction_service", gsaVis)).append(" >/dev/null 2>&1; ");
+            }
             sb.append("echo ROLE_HOLDER=$(cmd role get-role-holders --user 0 android.app.role.ASSISTANT 2>/dev/null); ");
         }
         sb.append("echo TARGET=$(cat /data/bbkcore/theme/.gct_nav.target 2>/dev/null)");
