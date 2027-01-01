@@ -201,14 +201,19 @@ public class NavAssistDaemon {
     private static void rebindAssistantRole() {
         java.lang.Process p = null;
         try {
+            String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
             String cmd = "h=$(cmd role get-role-holders --user 0 android.app.role.ASSISTANT 2>/dev/null | head -n1 | tr -d ' \\r\\n'); "
                     + "[ -z \"$h\" ] && h=com.google.android.googlequicksearchbox; "
                     + "cmd role remove-role-holder --user 0 android.app.role.ASSISTANT \"$h\" >/dev/null 2>&1; "
                     + "sleep 0.3; "
                     + "cmd role add-role-holder --user 0 android.app.role.ASSISTANT \"$h\" >/dev/null 2>&1; "
+                    + "if [ \"$h\" = \"com.google.android.googlequicksearchbox\" ]; then "
+                    + "app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put secure assistant '" + gsaVis + "' >/dev/null 2>&1 || settings put secure assistant '" + gsaVis + "' >/dev/null 2>&1; "
+                    + "app_process -Xms1m -Xmx16m -Xusejit:false -Djava.class.path=/data/bbkcore/theme/nav_assist.dex / SettingsHelper put secure voice_interaction_service '" + gsaVis + "' >/dev/null 2>&1 || settings put secure voice_interaction_service '" + gsaVis + "' >/dev/null 2>&1; "
+                    + "fi; "
                     + "sleep 0.4; echo REBIND=$h";
             p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
-            p.waitFor(4, TimeUnit.SECONDS);
+            p.waitFor(6, TimeUnit.SECONDS);
             log("VIS_REBIND done");
         } catch (Throwable t) {
             log("VIS_REBIND_ERR " + t);
@@ -1309,6 +1314,13 @@ public class NavAssistDaemon {
 
         if (wantNav) {
             setupMonitor();
+            String bootTarget = readTarget();
+            if (bootTarget == null || bootTarget.isEmpty()
+                    || "system".equals(bootTarget) || "cts".equals(bootTarget) || "gemini".equals(bootTarget)) {
+                new Thread(new Runnable() {
+                    @Override public void run() { rebindAssistantRole(); }
+                }, "gct-vis-boot").start();
+            }
         }
         if (wantApk) {
             setupApkIntercept();
